@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractOcrDraft, submitOcrDraft } from './ocrSubmission.js';
+import { extractOcrDraft, submitOcrDraft, renameForUpload } from './ocrSubmission.js';
 
 const makeProgress = () => ({ response: null, completedIds: [], photoSavedIds: [], savedAttachments: {} });
 const makeDraft = () => ({ records: [1, 2, 3].map((index) => ({
@@ -51,7 +51,7 @@ test('retrying a failed final save reuses the existing batch, photo, and attachm
   const draft = makeDraft();
   draft.records = draft.records.slice(0, 1);
   const api = {
-    bulkUploadDocuments: async () => { batches += 1; return { data: { successful_users: [{ id: 'server-1', file: 'source-1.png' }] } }; },
+    bulkUploadDocuments: async () => { batches += 1; return { data: { successful_users: [{ id: 'server-1', file: 'holder-0.png' }] } }; },
     uploadOcrPhoto: async () => { photos += 1; return { data: { document_id: 'photo' } }; },
     uploadHumanDocument: async () => { extras += 1; return { data: { document_id: 'extra' } }; },
     updateBatchUser: async () => { updates += 1; if (updates === 1) throw new Error('Temporary failure'); },
@@ -76,7 +76,7 @@ test('assignment groups travel with final files in draft order and checkpoint re
   const api = {
     bulkUploadDocuments: async (files, name, options) => {
       batches += 1;
-      assert.deepEqual(files.map((file) => file.name), ['source-3.png', 'source-1.png', 'source-2.png']);
+      assert.deepEqual(files.map((file) => file.name), ['holder-0.png', 'holder-1.png', 'holder-2.png']);
       assert.deepEqual(options.assignments, [
         { file_indices: [1, 0], gender: 'Male' }, { file_indices: [0], nationality: 'Indian' },
         { file_indices: [0], email: 'user3@example.test' }, { file_index: 0, phone_number: '9000000003' },
@@ -110,4 +110,51 @@ test('Open OCR omits blank email assignments and sends each provided email only 
     },
   };
   await assert.rejects(submitOcrDraft({ draft, api, progress: makeProgress(), checkpoint() {}, options: { credentialVisibility: 'public' } }), /No OCR records/);
+});
+
+test('each row is uploaded under a unique holder-<row> name and holders are paired back by that name', async () => {
+  const draft = makeDraft();
+  draft.records.forEach((record) => { record.file = { name: 'scan.JPG' }; }); // the same name on every row
+  const uploaded = [];
+  const api = {
+    // The server answers in a different order than the rows, naming each holder's file.
+    bulkUploadDocuments: async (files) => {
+      uploaded.push(files.map((file) => file.name));
+      return { data: { batch_id: 'b', successful_users: [2, 0, 1].map((row) => ({ id: `server-${row}`, file: `holder-${row}.jpg` })) } };
+    },
+    uploadOcrPhoto: async (id, file) => ({ data: { document_id: `photo-${id}-${file.name}` } }),
+    uploadHumanDocument: async (id) => ({ data: { document_id: `extra-${id}`, user_id: id } }),
+    updateBatchUser: async (id, payload) => { reviewed.push([id, payload.full_name]); },
+  };
+  const reviewed = [];
+  await submitOcrDraft({ draft, api, progress: makeProgress(), checkpoint: () => {}, batchName: 'b' });
+  assert.deepEqual(uploaded[0], ['holder-0.jpg', 'holder-1.jpg', 'holder-2.jpg']);
+  assert.deepEqual(reviewed.sort(), [['server-0', 'Corrected 1'], ['server-1', 'Corrected 2'], ['server-2', 'Corrected 3']]);
+});
+
+test('renameForUpload keeps the extension, copies a real File and never touches the original', () => {
+  assert.equal(renameForUpload({ name: 'Aadhaar front.PNG' }, 3).name, 'holder-3.png');
+  assert.equal(renameForUpload({ name: 'noext', type: 'image/webp' }, 0).name, 'holder-0.webp');
+  const original = new File(['x'], 'photo of me.jpeg', { type: 'image/jpeg' });
+  const copy = renameForUpload(original, 7);
+  assert.equal(copy.name, 'holder-7.jpeg');
+  assert.equal(original.name, 'photo of me.jpeg');
+  assert.equal(copy.type, 'image/jpeg');
+});
+
+test('a failed save names the holder and keeps the original error for the retry message', async () => {
+  const draft = makeDraft();
+  draft.records = draft.records.slice(0, 1);
+  const failure = Object.assign(new Error('Request failed'), { response: { status: 422, data: { detail: 'Schema field error(s): employee_code' } } });
+  const api = {
+    bulkUploadDocuments: async () => ({ data: { successful_users: [{ id: 'server-1', file: 'holder-0.png' }] } }),
+    uploadOcrPhoto: async () => ({ data: { document_id: 'p' } }),
+    uploadHumanDocument: async () => ({ data: { document_id: 'e', user_id: 'server-1' } }),
+    updateBatchUser: async () => { throw failure; },
+  };
+  await assert.rejects(submitOcrDraft({ draft, api, progress: makeProgress(), checkpoint: () => {}, batchName: 'b' }), (error) => {
+    assert.equal(error, failure);
+    assert.equal(error.holder, 'Corrected 1');
+    return true;
+  });
 });

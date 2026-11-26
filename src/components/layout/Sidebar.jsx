@@ -72,7 +72,8 @@ export const Sidebar = ({ collapsed, onToggle, mobileOpen = false, onMobileClose
         { path: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
         { path: '/admin/batch-monitor', label: 'Batch Monitor', icon: Layers },
         { path: '/admin/organizations', label: 'Organizations', icon: Briefcase },
-        { path: '/admin/user-list', label: 'User List', icon: UserSearch },
+        // User List is hidden for now (route and page are intact) — uncomment to show it again.
+        // { path: '/admin/user-list', label: 'User List', icon: UserSearch },
         { section: 'Operations' },
         { path: '/admin/verifiers', label: 'Verifiers', icon: Building2 },
         { path: '/admin/industries', label: 'Industries', icon: Tags },

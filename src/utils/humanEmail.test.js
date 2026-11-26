@@ -34,7 +34,7 @@ test('Open Excel permits missing column or empty cells but checks an entered ema
 test('OCR submission fails before any write for a missing private email; Open proceeds without one', async () => {
   const draft = { records: [{ localId: 'a', file: { name: 'a.png' }, payload: { full_name: 'Test' } }] };
   let uploads = 0, edits = 0;
-  const api = { bulkUploadDocuments: async () => { uploads++; return { data: { successful_users: [{ id: 'server', file: 'a.png' }] } }; }, updateBatchUser: async () => { edits++; } };
+  const api = { bulkUploadDocuments: async () => { uploads++; return { data: { successful_users: [{ id: 'server', file: 'holder-0.png' }] } }; }, updateBatchUser: async () => { edits++; } };
   const request = (mode) => ({ draft, options: { batchType: 'human', credentialVisibility: mode }, api, batchName: 'Test', progress: { response: null, completedIds: [], photoSavedIds: [], savedAttachments: {} }, checkpoint() {} });
   await assert.rejects(submitOcrDraft(request('private')), /valid email is required/);
   assert.equal(uploads, 0); assert.equal(edits, 0);

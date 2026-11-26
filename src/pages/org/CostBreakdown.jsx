@@ -195,7 +195,7 @@ export const CostBreakdown = () => {
     } catch (error) {
       const phoneMessage = humanPhoneBackendMessage(error);
       setPhoneError(phoneMessage);
-      toast.error(phoneMessage || getApiError(error, error?.message || 'Failed to create batch'));
+      toast.error(phoneMessage || `${error?.holder ? `${error.holder}: ` : ''}${getApiError(error, error?.message || 'Failed to create batch')}`);
     } finally {
       setSubmitting(false);
     }

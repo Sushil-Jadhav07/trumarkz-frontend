@@ -64,7 +64,7 @@ test('final OCR phone guard blocks all writes, supports Open and attaches a vali
     const phoneAssignments = options.assignments.filter((entry) => Object.hasOwn(entry, 'phone_number'));
     assert.deepEqual(phoneAssignments, draft.records[0].payload.phone_number ? [{ file_index: 0, phone_number: '+91 98765 43210' }] : []);
     assert.deepEqual(options.assignments[0].file_indices, [0]);
-    return { data: { successful_users: [{ id: 'server', file: 'a.png' }] } };
+    return { data: { successful_users: [{ id: 'server', file: 'holder-0.png' }] } };
   }, updateBatchUser: async () => {} };
   const request = (mode) => ({ draft, options: { credentialVisibility: mode }, api, progress: { response: null, completedIds: [], photoSavedIds: [], savedAttachments: {} }, checkpoint() {} });
   await assert.rejects(submitOcrDraft(request('private')), /Phone Number/); assert.equal(uploads, 0);

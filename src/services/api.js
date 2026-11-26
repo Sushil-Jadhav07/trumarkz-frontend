@@ -1519,6 +1519,35 @@ export const openReport = async (url) => {
   }
 };
 
+// OCR review in Excel (a second way to confirm the same OCR holders). Organization-owned
+// batches only. The download needs the bearer token, so it is fetched as a blob.
+const ocrExcelUrl = (batchId, suffix = '') =>
+  `/verification/batches/${encodeURIComponent(batchId)}/ocr-review/excel${suffix}`;
+const ocrExcelForm = (file) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return formData;
+};
+
+export const ocrExcelReviewAPI = {
+  download: (batchId, { status = 'pending_review', userIds } = {}) =>
+    verificationApi.get(ocrExcelUrl(batchId), {
+      params: { status, ...(userIds?.length ? { user_ids: userIds.join(',') } : {}) },
+      responseType: 'blob',
+      timeout: 180000,
+    }),
+  // Checks only; changes nothing.
+  validate: (batchId, file) =>
+    verificationApi.post(ocrExcelUrl(batchId, '/validate'), ocrExcelForm(file), {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000,
+    }),
+  // Saves and marks every row reviewed in one transaction, or saves nothing (422).
+  confirm: (batchId, file) =>
+    verificationApi.post(ocrExcelUrl(batchId, '/confirm'), ocrExcelForm(file), {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000,
+    }),
+};
+
 export const triggerBlobDownload = (blob, fileName) => {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

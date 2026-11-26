@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { FileUpload } from '@/components/ui/FileUpload';
-import { ArrowRight, CheckCircle, Download, Eye, FileImage, Plus, RefreshCw, Upload, X, AlertTriangle, Camera, Layers, Images } from 'lucide-react';
+import { ArrowRight, CheckCircle, Download, Eye, FileImage, Plus, RefreshCw, Upload, X, AlertTriangle, Camera, Layers, Images, FileSpreadsheet, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
@@ -17,9 +17,11 @@ import { HUMAN_VERIFICATION_STEPS, HUMAN_VERIFICATION_STEP_META, HUMAN_VERIFICAT
 import { verificationAPI, triggerBlobDownload, getApiError } from '@/services/api';
 import { getVerificationApiTypes, getIndustryTypeList } from '@/utils/verificationFlow';
 import { extractOcrDraft } from '@/utils/ocrSubmission';
-import { OcrAssignmentGroups, OcrAppliedAssignments, OcrNationalitySelect } from '@/components/shared/OcrAssignmentGroups';
-import { CustomSelect } from '@/components/ui/CustomSelect';
-import { OCR_GENDERS, buildOcrAssignments, applyOcrAssignmentsToPreview } from '@/utils/ocrAssignments';
+import { OcrAssignmentGroups, OcrAppliedAssignments } from '@/components/shared/OcrAssignmentGroups';
+import { OcrReviewGrid } from '@/components/shared/OcrReviewGrid';
+import { gridColumns, fillGridKeys, gridCustomFields, validateGrid, setCell, dobError } from '@/utils/ocrReviewGrid';
+import { OcrRecordReview, OcrFinalPreview } from '@/components/shared/OcrRecordReview';
+import { buildOcrAssignments, applyOcrAssignmentsToPreview } from '@/utils/ocrAssignments';
 import { humanEmailRequired, humanEmailError, withHumanEmailField, validateHumanExcelEmails } from '@/utils/humanEmail';
 import { humanPhoneRequired, humanPhoneError, withHumanPhoneField, validateHumanExcelPhones, humanPhoneBackendMessage } from '@/utils/humanPhone';
 import { missingRequiredColumns, schemaSourceColumns, visibleCustomFields } from '@/utils/schemaConfig';
@@ -211,8 +213,16 @@ const buildInitialForms = (result) => {
 };
 
 // OCR draft review: extraction and confirmation do not create a batch.
-const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone, permission }) => {
+const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone, permission, schemaConfig, onReplacePhoto }) => {
   const [forms, setForms] = useState({});
+  // Box review and spreadsheet review are two views of the same `forms` draft.
+  const [view, setView] = useState('box');
+  const [gridTouched, setGridTouched] = useState(false);
+  const [showGridErrors, setShowGridErrors] = useState(false);
+  // Record review: which record is open, and which have been tried (their empty required fields then show "Required").
+  const [activeId, setActiveId] = useState(null);
+  const [attemptedIds, setAttemptedIds] = useState(new Set());
+  const [attemptedAll, setAttemptedAll] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
   const [confirmedIds, setConfirmedIds] = useState(new Set());
   const [finishing, setFinishing] = useState(false);
@@ -233,6 +243,12 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
   // whenever a fresh upload result actually arrives.
   useEffect(() => {
     setForms(buildInitialForms(ocrResult));
+    setView('box');
+    setGridTouched(false);
+    setShowGridErrors(false);
+    setActiveId(null);
+    setAttemptedIds(new Set());
+    setAttemptedAll(false);
     setConfirmedIds(new Set());
     setFinalPreview(false);
     clearAttachments();
@@ -248,8 +264,48 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
   const skipped = ocrResult?.skipped_users || [];
   const errors = ocrResult?.errors || [];
 
-  const updateField = (userId, key, value) =>
+  const columns = useMemo(() => gridColumns({ permission, schemaConfig }), [permission, schemaConfig]);
+  const gridValidation = useMemo(() => validateGrid({
+    rows: users.map((user) => ({ id: user.id, name: forms[user.id]?.full_name || user.full_name })),
+    forms, columns, permission,
+  }), [users, forms, columns, permission]);
+
+  const openGrid = () => {
+    if (view === 'grid') return;
+    // Adds the columns this document type did not offer, from the same OCR result. Only absent keys are filled.
+    setForms((previous) => fillGridKeys(previous, users, columns));
+    setGridTouched(true);
+    setView('grid');
+  };
+
+  const gridChange = (userId, column, value) => {
+    setForms((previous) => ({ ...previous, [userId]: setCell(previous[userId], column, value) }));
+    setConfirmedIds((previous) => {
+      if (!previous.has(userId)) return previous;
+      const next = new Set(previous);
+      next.delete(userId);
+      return next;
+    });
+  };
+
+  const unconfirm = (userId) => setConfirmedIds((previous) => {
+    if (!previous.has(userId)) return previous;
+    const next = new Set(previous);
+    next.delete(userId);
+    return next;
+  });
+
+  // The photo is only uploaded after the batch exists, so this is a plain swap of the draft's file.
+  const replacePhoto = (userId, file) => {
+    if (file && !file.type.startsWith('image/')) { toast.error('Choose an image file for the photo'); return; }
+    onReplacePhoto(userId, file);
+    unconfirm(userId);
+  };
+
+  const updateField = (userId, key, value) => {
     setForms((prev) => ({ ...prev, [userId]: { ...prev[userId], [key]: value } }));
+    unconfirm(userId);
+  };
 
   const setAttachment = (userId, attachment) => {
     const previous = attachmentsRef.current[userId];
@@ -281,7 +337,7 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
   // untouched leftover OCR data, never sent as top-level PATCH keys.
   // `_docType` / `_customKeys` are internal-only and never sent.
   const buildPayload = (userId) => {
-    const { _customFields, _customKeys, _docType, ...allFields } = forms[userId] || {};
+    const { _customFields, _customKeys, _docType, _schemaValues, ...allFields } = forms[userId] || {};
     const customKeySet = new Set(_customKeys || []);
     const topLevel = {};
     const customFromForm = {};
@@ -296,9 +352,12 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
       }
     });
     if ('email' in topLevel) topLevel.email = String(topLevel.email ?? '').trim();
+    // The spreadsheet's licence number and schema fields travel inside custom_fields (guide §5.3).
+    const gridExtras = gridTouched ? gridCustomFields(forms[userId] || {}, columns) : {};
+    if (gridTouched) delete topLevel.dl_number;
     return {
       ...topLevel,
-      custom_fields: { ...visibleCustomFields(_customFields), ...customFromForm,
+      custom_fields: { ...visibleCustomFields(_customFields), ...customFromForm, ...gridExtras,
         ...Object.fromEntries(['gender', 'nationality'].filter((key) => String(allFields[key] ?? '').trim()).map((key) => [key, allFields[key]])) },
       mark_reviewed: true,
     };
@@ -312,14 +371,37 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
     const fields = getReviewFields(documentType, permission);
     const values = forms[userId] || {};
     const missing = fields.filter((f) => f.required && !String(values[f.key] ?? '').trim()).map((f) => f.label);
+    if (String(values.dob ?? '').trim() && dobError(values.dob)) missing.push('Valid Date of Birth');
     if (String(values.email ?? '').trim() && humanEmailError(values.email, permission)) missing.push('Valid Email');
     if (String(values.phone_number ?? '').trim() && humanPhoneError(values.phone_number, permission)) missing.push('Valid Phone Number');
     return missing;
   };
 
+  // Empty required fields only say "Required" once the record (or Confirm All) has been tried; a value that is
+  // filled in but wrong is flagged straight away.
+  const fieldErrors = (user) => {
+    const show = attemptedAll || attemptedIds.has(user.id);
+    const values = forms[user.id] || {};
+    const out = {};
+    getReviewFields(user.document_type, permission).forEach((field) => {
+      const value = String(values[field.key] ?? '').trim();
+      if (!value) { if (field.required && show) out[field.key] = 'Required'; return; }
+      if (field.key === 'email' && humanEmailError(value, permission)) out.email = humanEmailError(value, permission);
+      if (field.key === 'phone_number' && humanPhoneError(value, permission)) out.phone_number = humanPhoneError(value, permission);
+      if (field.key === 'dob' && dobError(value)) out.dob = dobError(value);
+    });
+    return out;
+  };
+
+  const recordStatus = (user) => {
+    if (confirmedIds.has(user.id)) return 'confirmed';
+    return getMissingRequiredFields(user.id, user.document_type).length > 0 ? 'needs' : 'ready';
+  };
+
   const confirmUser = async (userId, documentType) => {
     const missing = getMissingRequiredFields(userId, documentType);
     if (missing.length > 0) {
+      setAttemptedIds((previous) => new Set(previous).add(userId));
       toast.error(`Fill in required field${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}`);
       return;
     }
@@ -346,7 +428,9 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
     const remaining = users.filter((u) => !confirmedIds.has(u.id));
     const incomplete = users.filter((u) => getMissingRequiredFields(u.id, u.document_type).length > 0);
     if (incomplete.length > 0) {
-      toast.error(`${incomplete.length} record${incomplete.length === 1 ? '' : 's'} missing required fields: ${incomplete.map((u) => u.full_name || 'Unnamed record').join(', ')}`);
+      setAttemptedAll(true);
+      if (view === 'box') setActiveId(incomplete[0].id);
+      toast.error(`${incomplete.length} record${incomplete.length === 1 ? '' : 's'} missing required fields: ${incomplete.map((u) => forms[u.id]?.full_name || u.full_name || 'Unnamed record').join(', ')}`);
       return;
     }
     setFinishing(true);
@@ -368,6 +452,16 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
       return;
     }
     setFinalPreview(true);
+  };
+
+  const handleGridSubmit = () => {
+    setShowGridErrors(true);
+    if (!gridValidation.valid) {
+      const rows = new Set(gridValidation.errors.map((error) => error.rowId)).size;
+      toast.error(`${gridValidation.errors.length} problem${gridValidation.errors.length === 1 ? '' : 's'} in ${rows} row${rows === 1 ? '' : 's'}. Fix the highlighted cells to continue.`);
+      return;
+    }
+    handleFinish();
   };
 
   const continueFromPreview = () => {
@@ -392,212 +486,132 @@ const ReviewOcrModal = ({ isOpen, ocrResult, sourceEntries = {}, onClose, onDone
     });
   };
 
+  const busy = finishing || confirmingId !== null;
+  const boxEditing = view === 'box' && !finalPreview;
+  const currentId = users.some((user) => user.id === activeId) ? activeId : users[0]?.id;
+  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const tabClass = (active) => `px-4 py-2 font-inter text-sm font-semibold transition-colors ${active ? 'bg-brand-blue text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`;
+
+  const problems = (
+    <>
+      {skipped.length > 0 && (
+        <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-3.5">
+          <h4 className="flex items-center gap-2 text-xs font-semibold text-amber-700">
+            <AlertTriangle size={13} /> Skipped Images ({skipped.length})
+          </h4>
+          <div className="mt-2 space-y-1.5">
+            {skipped.map((item, index) => (
+              <p key={index} className="font-inter text-xs text-amber-800">{item.file}: {item.reason}</p>
+            ))}
+          </div>
+        </div>
+      )}
+      {errors.length > 0 && (
+        <div className="rounded-2xl border border-red-100 bg-red-50/60 p-3.5">
+          <h4 className="flex items-center gap-2 text-xs font-semibold text-red-600">
+            <X size={13} /> Errors ({errors.length})
+          </h4>
+          <div className="mt-2 space-y-1.5">
+            {errors.map((item, index) => (
+              <p key={index} className="font-inter text-xs text-red-700">{uploadErrorText(item)}</p>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <Modal isOpen={isOpen} onClose={finishing || confirmingId !== null ? () => {} : onClose} title={finalPreview ? 'Final Preview' : 'Review Extracted Documents'} size="7xl" containerClassName="w-full max-w-7xl">
-      <div className="space-y-4">
-        <p className="font-inter text-sm text-slate-500">
-          {finalPreview
-            ? `${users.length} confirmed record${users.length === 1 ? '' : 's'}. Check the details and attachments before costing. Your batch will be created only after you approve the total cost.`
-            : 'Review the extracted details and attach any additional documents. Confirmation saves your local draft; the batch and attachments are submitted after costing approval.'}
-        </p>
-        <p className="font-inter text-xs text-slate-500">{humanEmailRequired(permission) ? 'Email and Phone Number are required for every holder in Permission Required batches.' : 'Email and Phone Number are optional for Open Search.'}</p>
-
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3 font-inter text-xs text-slate-500">
-          <span>{users.length} record{users.length === 1 ? '' : 's'}</span>
-          <span className="flex items-center gap-1.5 text-emerald-700"><CheckCircle size={13} /> {confirmedIds.size} confirmed</span>
+    <Modal
+      isOpen={isOpen} onClose={busy ? () => {} : onClose} size="full" bodyClassName={boxEditing ? '!p-0' : ''}
+      containerClassName={`w-full transition-[max-width] duration-200 ${view === 'grid' && !finalPreview ? 'max-w-[min(99vw,2200px)]' : 'max-w-[min(96vw,1400px)]'}`}
+      title={(
+        <span className="flex flex-wrap items-center gap-3">
+          {finalPreview ? 'Final Preview' : 'Review Extracted Documents'}
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-inter text-xs font-medium text-slate-600">{plural(users.length, 'record')}</span>
+        </span>
+      )}
+      description={finalPreview
+        ? 'Check the details and attachments before costing. Your batch is created only after you approve the total cost.'
+        : 'Confirming saves a local draft. Submission follows costing approval.'}
+      headerActions={!finalPreview && (
+        <div role="tablist" aria-label="Review style" className="inline-flex overflow-hidden rounded-lg border border-slate-300">
+          <button type="button" role="tab" aria-selected={view === 'box'} disabled={busy} onClick={() => setView('box')} className={tabClass(view === 'box')}>Record review</button>
+          <button type="button" role="tab" aria-selected={view === 'grid'} disabled={busy} onClick={openGrid} className={`flex items-center gap-1.5 ${tabClass(view === 'grid')}`}><FileSpreadsheet size={14} /> Spreadsheet</button>
         </div>
-        <div className="max-h-[min(58vh,calc(92dvh-20rem))] space-y-4 overflow-y-auto pr-1">
-          {users.map((u) => {
-            const isConfirmed = confirmedIds.has(u.id);
-            const values = forms[u.id] || {};
-            const docTypeLabel = DOC_TYPE_LABELS[normalizeDocType(u.document_type)] || null;
-            const userFields = getReviewFields(u.document_type, permission);
-            const sourceEntry = sourceEntries[u.id];
-            const attachment = attachments[u.id];
-            return (
-              <article key={u.id} className={`overflow-hidden rounded-xl border ${isConfirmed ? 'border-emerald-200 bg-white' : 'border-slate-200 bg-white'}`}>
-                <div className={`flex items-center justify-between gap-3 border-b px-4 py-3 ${isConfirmed ? 'border-emerald-100 bg-emerald-50/50' : 'border-slate-100 bg-slate-50/70'}`}>
-                  <div className="min-w-0">
-                    <p className="truncate font-sora text-sm font-semibold text-slate-950">{values.full_name || u.full_name || 'Unnamed record'}</p>
-                    <p className="truncate font-inter text-xs text-slate-400">
-                      {docTypeLabel || u.email || 'No email extracted'}
-                    </p>
-                  </div>
-                  {isConfirmed ? (
-                    <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                      <CheckCircle size={12} /> Confirmed
-                    </span>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      loading={confirmingId === u.id}
-                      disabled={finishing || confirmingId !== null}
-                      onClick={() => confirmUser(u.id, u.document_type)}
-                    >
-                      Confirm
-                    </Button>
-                  )}
+      )}
+    >
+      {boxEditing ? (
+        <>
+          {(skipped.length > 0 || errors.length > 0) && <div className="space-y-3 px-6 pt-4">{problems}</div>}
+          <OcrRecordReview
+            users={users} forms={forms} sourceEntries={sourceEntries} attachments={attachments} confirmedIds={confirmedIds}
+            activeId={currentId} onSelect={setActiveId}
+            fieldsFor={(user) => getReviewFields(user.document_type, permission)}
+            docLabel={(user) => DOC_TYPE_LABELS[normalizeDocType(user.document_type)] || ''}
+            statusFor={recordStatus} errorsFor={fieldErrors}
+            extrasFor={(user) => forms[user.id]?._customFields || {}}
+            batchNote={humanEmailRequired(permission) ? 'Email and phone are required for this batch.' : 'Email and phone are optional for Open Search.'}
+            onField={updateField} onConfirm={(user) => confirmUser(user.id, user.document_type)} onPhoto={replacePhoto}
+            onAttach={selectAttachment} onAttachmentLabel={(userId, label) => setAttachment(userId, { ...attachments[userId], label })}
+            onRemoveAttachment={(userId) => setAttachment(userId, null)}
+            busy={busy} confirmingId={confirmingId}
+          />
+        </>
+      ) : (
+        <div className="space-y-4">
+          {view === 'grid' ? (
+            <div className="space-y-3">
+              <OcrReviewGrid users={users} forms={forms} columns={columns} sourceEntries={sourceEntries} attachments={attachments}
+                cellErrors={showGridErrors && !finalPreview ? gridValidation.cells : {}} readOnly={finalPreview} onCellChange={gridChange}
+                onReplacePhoto={replacePhoto} disabled={busy} />
+              {showGridErrors && !finalPreview && gridValidation.errors.length > 0 && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3">
+                  <p className="font-inter text-xs font-semibold text-red-700">{plural(gridValidation.errors.length, 'problem')} to fix before continuing</p>
+                  <ul className="mt-1.5 max-h-32 list-disc space-y-0.5 overflow-y-auto pl-5 font-inter text-xs text-red-700">
+                    {gridValidation.errors.map((error) => <li key={`${error.rowId}-${error.key}`}>{error.text}</li>)}
+                  </ul>
                 </div>
-
-                <div className="grid items-start gap-5 p-4 lg:grid-cols-[12rem_7rem_12rem_minmax(0,1fr)]">
-                  <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)] lg:contents">
-                    <div className="min-w-0">
-                      <p className="mb-1.5 font-inter text-xs font-medium text-slate-500">Uploaded document</p>
-                      {sourceEntry ? (
-                        <a href={sourceEntry.previewUrl} target="_blank" rel="noopener noreferrer" className="block rounded-lg border border-slate-200 bg-slate-50 p-2" title="Open full-size document">
-                          <img src={sourceEntry.previewUrl} alt={`Source document for ${u.full_name || 'this record'}`} className="h-36 w-full object-contain" />
-                          <span title={sourceEntry.file.name} className="mt-2 block truncate font-inter text-[11px] text-slate-500">{sourceEntry.file.name}</span>
-                          <span className="mt-1 flex items-center gap-1 font-inter text-xs text-brand-blue"><Eye size={12} /> Open full size</span>
-                        </a>
-                      ) : (
-                        <p className="rounded-lg bg-slate-50 p-3 font-inter text-xs text-slate-500">The upload response could not identify the source image for this record.</p>
-                      )}
-                    </div>
-                      <div className="min-w-0">
-                        <p className="mb-1.5 font-inter text-xs font-medium text-slate-500">Attached photo</p>
-                        {sourceEntry?.photoPreviewUrl ? (
-                          <a href={sourceEntry.photoPreviewUrl} target="_blank" rel="noopener noreferrer" className="block rounded-lg border border-slate-200 bg-slate-50 p-2" title="Open full-size photo">
-                            <img src={sourceEntry.photoPreviewUrl} alt={`Attached photo for ${u.full_name || 'this record'}`} className="h-36 w-full object-contain" />
-                            <span className="mt-2 flex items-center justify-center gap-1 font-inter text-[11px] text-brand-blue"><Eye size={12} /> View photo</span>
-                          </a>
-                        ) : (
-                          <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-2 text-center font-inter text-[11px] text-slate-400"><Camera size={20} /> No photo attached</div>
-                        )}
-                      </div>
-                    <div className="min-w-0 space-y-2">
-                      <p className="font-inter text-xs font-medium text-slate-500">Additional document</p>
-                      {attachment ? (
-                        <>
-                          <a href={attachment.previewUrl} target="_blank" rel="noopener noreferrer" className="block rounded-lg border border-slate-200 bg-slate-50 p-2" title="Open additional document">
-                            {attachment.file.type.startsWith('image/') ? (
-                              <img src={attachment.previewUrl} alt={`Additional document for ${values.full_name || 'this record'}`} className="h-36 w-full object-contain" />
-                            ) : (
-                              <span className="flex h-36 flex-col items-center justify-center gap-2 font-inter text-xs text-slate-500"><FileImage size={26} /> PDF document</span>
-                            )}
-                            <span title={attachment.file.name} className="mt-2 block truncate font-inter text-[11px] text-slate-500">{attachment.file.name}</span>
-                            <span className="mt-1 flex items-center gap-1 font-inter text-xs text-brand-blue"><Eye size={12} /> Open full size</span>
-                          </a>
-                          {finalPreview || attachment.uploaded ? (
-                            <p className="flex items-center gap-1 font-inter text-xs text-emerald-700"><CheckCircle size={12} /> Ready for submission · {attachment.label}</p>
-                          ) : (
-                            <>
-                              <label className="block font-inter text-[11px] text-slate-500">
-                                Document label
-                                <input value={attachment.label} disabled={finishing || confirmingId !== null} onChange={(e) => setAttachment(u.id, { ...attachment, label: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900" />
-                              </label>
-                              <p className="font-inter text-[11px] text-slate-500">Uploads after costing approval</p>
-                              <button type="button" disabled={finishing || confirmingId !== null} onClick={() => setAttachment(u.id, null)} className="font-inter text-xs text-red-500 disabled:opacity-50">Remove document</button>
-                            </>
-                          )}
-                        </>
-                      ) : finalPreview ? (
-                        <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-3 text-center font-inter text-xs text-slate-400">No additional document</div>
-                      ) : null}
-                      {!finalPreview && !attachment?.uploaded && (
-                        <label className={`relative flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-blue-200 bg-blue-50/30 px-3 py-2 text-center font-inter text-xs font-semibold text-brand-blue transition-colors focus-within:ring-2 focus-within:ring-brand-blue/30 ${attachment ? '' : 'h-40 flex-col gap-2'} ${finishing || confirmingId !== null ? 'opacity-50' : 'cursor-pointer hover:border-brand-blue hover:bg-blue-50'}`}>
-                          <Upload size={attachment ? 13 : 22} /> {attachment ? 'Replace document' : 'Upload another document'}
-                          {!attachment && <span className="font-normal text-slate-400">Image or PDF</span>}
-                          <input type="file" accept="image/*,application/pdf" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={`Upload additional document for ${values.full_name || 'this record'}`} disabled={finishing || confirmingId !== null} onChange={(e) => { selectAttachment(u.id, e.target.files?.[0]); e.target.value = ''; }} />
-                        </label>
-                      )}
-                    </div>
-                  </div>
-                  <div className="min-w-0 lg:border-l lg:border-slate-100 lg:pl-5">
-                    <p className="mb-2 font-inter text-xs font-medium text-slate-500">{finalPreview ? 'Confirmed details' : 'Extracted details'}</p>
-                  <div className="grid content-start grid-cols-2 gap-3 xl:grid-cols-3">
-                    {userFields.map((f) => finalPreview ? (
-                      <div key={f.key} className={f.key.startsWith('address_line') ? 'col-span-2 xl:col-span-3' : 'min-w-0'}>
-                        <p className="mb-1 font-inter text-[11px] font-medium text-slate-500">{f.label}{f.required && <span className="text-red-500"> *</span>}</p>
-                        <p className="min-h-8 whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-2.5 py-1.5 font-inter text-xs text-slate-900">{String(values[f.key] ?? '').trim() || '—'}</p>
-                      </div>
-                    ) : (
-                      <div key={f.key} className={f.key.startsWith('address_line') ? 'col-span-2 xl:col-span-3' : 'min-w-0'}>
-                        <label className="block font-inter text-[11px] font-medium text-slate-500 mb-1">{f.label}{f.required && <span className="text-red-500"> *</span>}</label>
-                        {f.key === 'gender' ? <CustomSelect
-                          value={values[f.key] || ''} disabled={isConfirmed || finishing || confirmingId !== null}
-                          ariaLabel={`Gender for ${u.id}`} searchable placeholder={values[f.key] || 'Choose gender'}
-                          options={[{ value: '', label: 'Not set' }, ...OCR_GENDERS.map((value) => ({ value, label: value }))]}
-                          onChange={(value) => updateField(u.id, f.key, value)}
-                        /> : f.key === 'nationality' ? <OcrNationalitySelect
-                          value={values[f.key] || ''} disabled={isConfirmed || finishing || confirmingId !== null}
-                          ariaLabel={`Nationality for ${u.id}`} onChange={(value) => updateField(u.id, f.key, value)}
-                        /> : f.key.startsWith('address_line') ? (
-                          <textarea rows={2} value={values[f.key] || ''} disabled={isConfirmed || finishing || confirmingId !== null} onChange={(e) => updateField(u.id, f.key, e.target.value)} className="w-full resize-y rounded-lg border border-slate-200 px-2.5 py-2 font-inter text-xs leading-relaxed text-slate-900 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 disabled:bg-slate-50 disabled:text-slate-500" />
-                        ) : <input
-                          type={f.key === 'email' ? 'email' : f.key === 'phone_number' ? 'tel' : 'text'}
-                          inputMode={f.key === 'phone_number' ? 'tel' : undefined}
-                          required={Boolean(f.required)}
-                          aria-required={Boolean(f.required)}
-                          aria-label={`${f.label} for ${u.id}`}
-                          aria-invalid={f.key === 'phone_number' ? !!humanPhoneError(values.phone_number, permission) : undefined}
-                          aria-describedby={f.key === 'phone_number' && humanPhoneError(values.phone_number, permission) ? `ocr-phone-error-${u.id}` : undefined}
-                          value={values[f.key] || ''}
-                          disabled={isConfirmed || finishing || confirmingId !== null}
-                          onChange={(e) => updateField(u.id, f.key, e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-inter text-xs text-slate-900 outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 disabled:bg-slate-50 disabled:text-slate-400"
-                        />}
-                        {f.key === 'phone_number' && humanPhoneError(values.phone_number, permission) && <p id={`ocr-phone-error-${u.id}`} role="alert" className="mt-1 font-inter text-xs text-red-600">{humanPhoneError(values.phone_number, permission)}</p>}
-                      </div>
-                    ))}
-                  </div>
-                  </div>
-                </div>
-
-                {values._customFields && Object.keys(values._customFields).length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
-                    <span className="font-inter text-[10px] font-semibold uppercase tracking-wide text-slate-400">Also extracted (saved as extra info):</span>
-                    {Object.entries(values._customFields).map(([k, v]) => (
-                      <span key={k} className="rounded-full border border-slate-100 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-500">
-                        {k}: {String(v)}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+              )}
+              {!finalPreview && <p className="font-inter text-[11px] text-slate-500">Fields marked * are required. Dates use DD/MM/YYYY. This is the same draft as Record review: switching views keeps every edit.</p>}
+            </div>
+          ) : (
+            <OcrFinalPreview users={users} forms={forms} sourceEntries={sourceEntries} attachments={attachments}
+              fieldsFor={(user) => getReviewFields(user.document_type, permission)}
+              docLabel={(user) => DOC_TYPE_LABELS[normalizeDocType(user.document_type)] || ''} />
+          )}
+          {problems}
         </div>
+      )}
 
-        {skipped.length > 0 && (
-          <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-3.5">
-            <h4 className="flex items-center gap-2 text-xs font-semibold text-amber-700">
-              <AlertTriangle size={13} /> Skipped Images ({skipped.length})
-            </h4>
-            <div className="mt-2 space-y-1.5">
-              {skipped.map((s, i) => (
-                <p key={i} className="font-inter text-xs text-amber-800">{s.file}: {s.reason}</p>
-              ))}
-            </div>
+      <Modal.Footer className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><FileText size={20} /></span>
+          <div>
+            <p className="font-inter text-sm font-bold text-slate-900">
+              {finalPreview ? `${plural(users.length, 'confirmed record')}` : view === 'box' ? `${confirmedIds.size} / ${users.length} records confirmed` : plural(users.length, 'record')}
+            </p>
+            <p className="font-inter text-xs text-slate-500">
+              {finalPreview ? 'Nothing is created until you approve the cost.' : view === 'box' ? 'A local draft will be saved for these records.' : 'Edits here are shared with Record review.'}
+            </p>
           </div>
-        )}
-
-        {errors.length > 0 && (
-          <div className="rounded-2xl border border-red-100 bg-red-50/60 p-3.5">
-            <h4 className="flex items-center gap-2 text-xs font-semibold text-red-600">
-              <X size={13} /> Errors ({errors.length})
-            </h4>
-            <div className="mt-2 space-y-1.5">
-              {errors.map((e, i) => (
-                <p key={i} className="font-inter text-xs text-red-700">{uploadErrorText(e)}</p>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <Modal.Footer className="flex flex-wrap justify-end gap-3">
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
           {finalPreview ? (
             <>
-              <Button variant="outline" onClick={() => { setFinalPreview(false); setConfirmedIds(new Set()); }}>Back to Review</Button>
+              <Button variant="outline" size="lg" onClick={() => { setFinalPreview(false); setConfirmedIds(new Set()); }}>Back to Review</Button>
               <Button variant="primary" size="lg" icon={ArrowRight} onClick={continueFromPreview}>Continue to Costing</Button>
             </>
           ) : (
-          <Button variant="primary" size="lg" loading={finishing} disabled={confirmingId !== null || users.length === 0} icon={ArrowRight} onClick={handleFinish}>
-            Confirm All &amp; Preview
-          </Button>
+            <>
+              <Button variant="outline" size="lg" disabled={busy} onClick={onClose}>Cancel</Button>
+              <Button variant="primary" size="lg" loading={finishing} disabled={confirmingId !== null || users.length === 0} icon={ArrowRight} onClick={view === 'grid' ? handleGridSubmit : handleFinish}>
+                Confirm All &amp; Preview
+              </Button>
+            </>
           )}
-        </Modal.Footer>
-      </div>
+        </div>
+      </Modal.Footer>
     </Modal>
   );
 };
@@ -1147,6 +1161,20 @@ export const DownloadTemplate = () => {
     }
   };
 
+  // Review-time photo edits. Both the review copy and the upload list are updated, so closing the review or
+  // going back to edit documents shows the same photo that will be submitted.
+  const swapEntry = (id, change) => {
+    const apply = (entry) => (entry.id === id ? { ...entry, ...change } : entry);
+    setDocEntries((previous) => previous.map(apply));
+    setReviewEntries((previous) => (previous[id] ? { ...previous, [id]: apply(previous[id]) } : previous));
+  };
+
+  const replaceReviewPhoto = (id, file) => {
+    const current = reviewEntries[id];
+    if (current?.photoPreviewUrl) URL.revokeObjectURL(current.photoPreviewUrl);
+    swapEntry(id, { photo: file || null, photoPreviewUrl: file ? URL.createObjectURL(file) : null });
+  };
+
   const handleReviewDone = (draft) => {
     setReviewOpen(false);
     setBatchData({
@@ -1550,6 +1578,8 @@ export const DownloadTemplate = () => {
       {/* ── OCR Review Modal ─────────────────────────────────────────────────── */}
       <ReviewOcrModal
         permission={selectedPermission}
+        schemaConfig={schemaConfig}
+        onReplacePhoto={replaceReviewPhoto}
         isOpen={reviewOpen}
         ocrResult={ocrResult}
         sourceEntries={reviewEntries}
