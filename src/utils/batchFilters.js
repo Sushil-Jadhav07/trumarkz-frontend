@@ -54,3 +54,29 @@ export const loadBatchVerificationMetadata = async ({ batches, cache, read, sign
   }));
   if (failures.length) throw new Error(`Could not load verification types for ${failures.length} batch(es). Please retry.`);
 };
+
+// Organization filter. Organizations are told apart by id, never by name: two organizations can share a name,
+// and a batch whose organization has no name would otherwise merge with every other nameless one.
+export const batchOrgKey = (batch) => (batch?.orgId ? `id:${batch.orgId}` : `name:${String(batch?.orgName || '').trim().toLowerCase()}`);
+
+export const orgFilterOptions = (batches) => {
+  const byKey = new Map();
+  (batches || []).forEach((batch) => {
+    const key = batchOrgKey(batch);
+    if (!byKey.has(key)) byKey.set(key, { value: key, name: batch.orgName || 'Organization', orgId: batch.orgId || '' });
+  });
+  const nameCount = new Map();
+  byKey.forEach(({ name }) => nameCount.set(name.toLowerCase(), (nameCount.get(name.toLowerCase()) || 0) + 1));
+  // Same-named organizations get their id's first characters; if even those collide, a running number.
+  const used = new Map();
+  return [...byKey.values()]
+    .sort((x, y) => x.name.localeCompare(y.name) || String(x.orgId).localeCompare(String(y.orgId)))
+    .map(({ value, name, orgId }) => {
+      let label = nameCount.get(name.toLowerCase()) > 1 && orgId ? `${name} (${String(orgId).slice(0, 6)})` : name;
+      const seen = used.get(label) || 0;
+      used.set(label, seen + 1);
+      if (seen) label = `${label} #${seen + 1}`;
+      return { value, label };
+    })
+    .sort((x, y) => x.label.localeCompare(y.label));
+};

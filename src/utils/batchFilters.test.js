@@ -48,3 +48,23 @@ test('changing filters cancels queued work and late reads cannot populate the ol
   controller.abort(); complete(); await request;
   assert.equal(calls, 1); assert.equal(cache.size, 0);
 });
+
+import { batchOrgKey, orgFilterOptions } from './batchFilters.js';
+
+test('organization filter separates organizations that share a name and keeps nameless ones apart from named ones', () => {
+  const batches = [
+    { id: 'b1', orgId: 'o1', orgName: 'Acme' }, { id: 'b2', orgId: 'o1', orgName: 'Acme' },
+    { id: 'b3', orgId: 'o2', orgName: 'Acme' }, { id: 'b4', orgId: 'o3', orgName: 'Smartz' }, { id: 'b5', orgId: 'o4', orgName: 'Organization' },
+  ];
+  const options = orgFilterOptions(batches);
+  assert.equal(options.length, 4);
+  assert.deepEqual(options.map((o) => o.label).sort(), ['Acme (o1)', 'Acme (o2)', 'Organization', 'Smartz']);
+  assert.notEqual(batchOrgKey(batches[0]), batchOrgKey(batches[2]));
+  assert.equal(batchOrgKey(batches[0]), batchOrgKey(batches[1]));
+  assert.equal(batches.filter((b) => batchOrgKey(b) === options.find((o) => o.label === 'Smartz').value).length, 1);
+});
+
+test('same-named organizations always get distinct labels, even when their ids start alike', () => {
+  const labels = orgFilterOptions([{ orgId: 'o-acme1', orgName: 'Acme' }, { orgId: 'o-acme2', orgName: 'Acme' }]).map((o) => o.label);
+  assert.equal(new Set(labels).size, 2);
+});

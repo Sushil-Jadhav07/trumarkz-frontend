@@ -23,7 +23,7 @@ import { normalizeDhiwayDetails, resolveDhiwaySpaceId, batchSdcSpaceId } from '@
 import { pendingManualUsers } from '@/utils/pendingManualVerifications';
 import { SmartSendResult } from '@/components/shared/SmartSendResult';
 import { summarizeSmartSend } from '@/utils/smartSend';
-import { batchMatchesDate, batchDateError, batchDatePresets } from '@/utils/batchFilters';
+import { batchMatchesDate, batchDateError, batchDatePresets, batchOrgKey, orgFilterOptions } from '@/utils/batchFilters';
 import { useBatchVerificationFilter } from '@/hooks/useBatchVerificationFilter';
 import {
   AlertCircle, AlertTriangle, ArrowRight, Building2, Calendar, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, Download, Eye, FileText, Info,
@@ -162,9 +162,6 @@ const summarizeRecordCounts = (records = []) => (
     return acc;
   }, { verified: 0, failed: 0, pending: 0 })
 );
-
-const hasRenderableRecords = (batch) =>
-  !!batch && (batch.total > 0 || batch.records.length > 0);
 
 // batchType (the batch's own real batch_type, e.g. from GET /verification/
 // batches/{batch_id}) is the authoritative signal when known — trust it
@@ -2391,7 +2388,9 @@ export const useBatchList = () => {
           ? entry.batches.map((b) => ({ ...b, organization_name: entry.organization_name, org_id: entry.org_id }))
           : [entry]
       );
-      setData(flat.map(normaliseApiBatch).filter(hasRenderableRecords));
+      // Every batch the server returns is shown. A batch that reports 0 records (just created, or every row skipped)
+      // used to be dropped here, which made new batches vanish from this list.
+      setData(flat.map(normaliseApiBatch));
     } catch (err) {
       setData([]);
       toast.error(getApiError(err, 'Failed to load verification batches'));
@@ -2622,7 +2621,7 @@ export const BatchMonitor = () => {
     };
   }, [actionMenu.batchId, closeActionMenu]);
 
-  const orgOptions = Array.from(new Set(batches.map((b) => b.orgName).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const orgOptions = orgFilterOptions(batches);
 
   // Batch-level status buckets for the quick filter pills. There is no
   // batch-level "failed" status in the backend (failure only exists per
@@ -2639,7 +2638,7 @@ export const BatchMonitor = () => {
   const dateError = batchDateError(dateFrom, dateTo);
 
   const candidateBatches = batches.filter((b) => {
-    if (orgFilter && b.orgName !== orgFilter) return false;
+    if (orgFilter && batchOrgKey(b) !== orgFilter) return false;
     if (statusFilter !== 'all' && !STATUS_FILTERS[statusFilter]?.(b)) return false;
     if (batchTypeFilter && b.batchType !== batchTypeFilter) return false;
     if (searchValue && !`${b.name} ${b.id} ${b.orgName}`.toLowerCase().includes(searchValue)) return false;
@@ -2657,7 +2656,9 @@ export const BatchMonitor = () => {
   };
 
   // Column sort (Batch name / Created on); null keeps the API's own order.
-  const [sort, setSort] = useState({ key: null, dir: 'asc' });
+  // Newest first by default. The API returns batches grouped by organization, so without this the first page is
+  // whichever organization comes first (all Asynk) and every other organization's batches sit on later pages.
+  const [sort, setSort] = useState({ key: 'createdAt', dir: 'desc' });
   const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'createdAt' ? 'desc' : 'asc' }));
   const sortedBatches = sort.key
     ? [...visibleBatches].sort((a, b) => {
@@ -2850,7 +2851,7 @@ export const BatchMonitor = () => {
               onChange={setOrgFilter}
               options={[
                 { value: '', label: 'All organizations' },
-                ...orgOptions.map((org) => ({ value: org, label: org })),
+                ...orgOptions,
               ]}
             />
           </div>
@@ -2954,7 +2955,7 @@ export const BatchMonitor = () => {
             ]}
           />
           <div className="ml-auto flex items-center gap-5">
-            <span role="status" className="text-xs text-gray-500 font-inter">{filtersBusy ? 'Checking verification types…' : `${visibleBatches.length} of ${batches.length} batches`}</span>
+            <span role="status" className="text-xs text-gray-500 font-inter">{filtersBusy ? 'Checking verification types…' : `${visibleBatches.length} of ${batches.length} batch${batches.length === 1 ? "" : "es"}`}</span>
             <button type="button" onClick={clearAllFilters} disabled={!hasActiveFilters} className="text-xs font-semibold text-brand-blue font-inter hover:underline disabled:cursor-default disabled:no-underline">
               Clear all
             </button>
@@ -2993,7 +2994,7 @@ export const BatchMonitor = () => {
                 </h2>
                 <p className="mt-0.5 text-xs text-gray-500 font-inter">Manage verifier handoff, uploads and organization sharing.</p>
               </div>
-              <span className="self-start rounded-full bg-[#e3ebf8] px-3 py-1 text-xs font-semibold text-brand-dark font-inter sm:self-auto">{visibleBatches.length} batches</span>
+              <span className="self-start rounded-full bg-[#e3ebf8] px-3 py-1 text-xs font-semibold text-brand-dark font-inter sm:self-auto">{visibleBatches.length} batch{visibleBatches.length === 1 ? "" : "es"}</span>
             </div>
             {selectedBatchIds.size > 0 && (
               <div role="status" className="mx-5 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-100 bg-red-50 px-3.5 py-2">
