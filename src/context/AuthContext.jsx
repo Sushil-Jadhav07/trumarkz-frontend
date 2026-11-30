@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { authAPI, tokenHelpers } from '@/services/api';
 import { normalizeDhiwayDetails } from '@/utils/dhiway';
+import { industryProfileFields } from '@/utils/industry';
 import { pushNotifications } from '@/services/pushNotifications';
 
 const AuthContext = createContext(null);
@@ -85,7 +86,8 @@ export const AuthProvider = ({ children }) => {
       // for the superadmin's "Approve" action in the User List.
       orgApproved: !!data.org_approved,
       storagePath: data.storage_path,
-      industryType: data.industry_type,
+      // industry_type plus batch_industry_type / industry_type_status / industry_type_message
+      ...industryProfileFields(data),
       gstin: data.gstin,
       gstVerified: !!data.gst_verified,
       businessRegNumber: data.business_reg_number,

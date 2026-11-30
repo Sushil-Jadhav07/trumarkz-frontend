@@ -301,6 +301,7 @@ export const authAPI = {
     api.post(
       '/auth/onboarding',
       cleanObject({
+        service_type: data.serviceType,
         industry_type: data.industryType,
         gstin: data.gstin,
         business_reg_number: data.businessRegNumber,

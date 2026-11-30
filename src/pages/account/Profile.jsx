@@ -9,10 +9,9 @@ import { PageIntro } from '@/components/shared/AdminPageParts';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { CustomSelect } from '@/components/ui/CustomSelect';
-import { useIndustryTypes, loadIndustryTypes } from '@/hooks/useIndustryTypes';
+import { useIndustryTypes } from '@/hooks/useIndustryTypes';
 import { industrySelectOptions } from '@/utils/industryTypes';
-import { setBatchIndustry } from '@/utils/batchIndustry';
-import { matchProfileIndustry } from '@/utils/industry';
+import { industryAfterServiceChange, industryProfileFields, profileIndustryEntity, profileIndustryNote } from '@/utils/industry';
 import { authAPI, adminAPI, getApiError } from '@/services/api';
 import {
   Mail, Phone, Save, CheckCircle2, Calendar, RefreshCw, ShieldCheck, ShieldOff, AlertTriangle,
@@ -104,10 +103,7 @@ const SPACE_ICONS = { human: User, product: Package, warranty: ShieldCheck, '': 
 
 export const Profile = () => {
   const { user, loading, updateUserProfile, refreshUser, role } = useAuth();
-  const { setSelectedIndustry, setSelectedVerifications } = useApp();
-  // PATCH /auth/me checks the industry against the organization list. A value saved earlier that is
-  // no longer on it stays selectable, and resending it unchanged still saves.
-  const { names: organizationIndustryNames } = useIndustryTypes('organization');
+  const { markHumanIndustryUnresolved } = useApp();
   const [refreshing, setRefreshing] = useState(false);
   const [organizationIndustry, setOrganizationIndustry] = useState(() => normalizeIndustryList(user?.industryType));
 
@@ -134,6 +130,14 @@ export const Profile = () => {
     serviceType: '', industryType: '', dhiwaysDetails: [],
     gstin: '', businessRegNumber: '', addressLine1: '', addressLine2: '', addressLine3: '',
   });
+  // The industry list follows the service type being saved; without one there is nothing to pick yet.
+  const industryServiceType = (editingOrg && orgDraft.serviceType) || user?.serviceType;
+  const industryEntity = profileIndustryEntity(industryServiceType);
+  const industryList = useIndustryTypes(industryEntity);
+  // What the backend says about the saved values; hidden once the draft differs from them.
+  const draftChanged = editingOrg
+    && (orgDraft.industryType !== (organizationIndustry[0] || '') || orgDraft.serviceType !== (user?.serviceType || ''));
+  const industryNote = draftChanged ? null : profileIndustryNote(user || {});
   const [savingOrg, setSavingOrg] = useState(false);
 
   // GSTIN verification (POST /auth/me/verify-gst) — separate from the
@@ -312,19 +316,16 @@ export const Profile = () => {
 
       const hasChanges = Object.keys(profilePayload).length > 0;
       if (hasChanges) {
-        await authAPI.updateOwnProfile(profilePayload);
+        const { data: saved } = await authAPI.updateOwnProfile(profilePayload);
+        // The server's industry and its batch status win over the typed value.
+        if (saved && 'industry_type' in saved) Object.assign(updates, industryProfileFields(saved));
         updateUserProfile(updates);
         await refreshUser();
       }
       if (industryChanged) {
-        setOrganizationIndustry([orgDraft.industryType]);
-        // A batch started from here on uses the new industry; checks picked for the old one no longer apply.
-        const { items: humanList } = await loadIndustryTypes('human');
-        const match = matchProfileIndustry(orgDraft.industryType, humanList);
-        // A pick remembered from the batch picker would now override the profile's choice.
-        setBatchIndustry(user?.id, '');
-        setSelectedIndustry(match ? [match] : null);
-        setSelectedVerifications([]);
+        setOrganizationIndustry([updates.industryType]);
+        // The next batch step checks the saved industry; a draft that no longer fits is cleared there.
+        markHumanIndustryUnresolved();
       }
       setEditingOrg(false);
       toast.success('Organization details updated');
@@ -508,24 +509,31 @@ export const Profile = () => {
                               type="button"
                               disabled={savingOrg}
                               aria-pressed={orgDraft.serviceType === value}
-                              onClick={() => updateOrgDraft('serviceType', value)}
+                              onClick={() => setOrgDraft((d) => ({
+                                ...d,
+                                serviceType: value,
+                                industryType: industryAfterServiceChange({ from: d.serviceType, to: value, selected: d.industryType, saved: organizationIndustry[0] || '' }),
+                              }))}
                               className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium font-inter transition-colors disabled:opacity-50 ${orgDraft.serviceType === value ? 'border-brand-blue bg-brand-blue/5 text-brand-blue' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}
                             >{label}</button>
                           ))}
                         </div>
                       ) : (SERVICE_TYPE_LABELS[user?.serviceType] || 'Not set')}
                     </Cell>
-                    <Cell label="Industry" hint={editingOrg ? 'Decides which verification types a new batch offers.' : undefined}>
+                    <Cell label="Industry" hint={!editingOrg ? undefined : !industryEntity ? 'Choose a service type first.' : industryServiceType === 'human' ? 'Decides which verification types a new Human batch offers.' : undefined}>
                       {editingOrg ? (
                         <CustomSelect
                           value={orgDraft.industryType}
                           onChange={(v) => updateOrgDraft('industryType', v)}
                           ariaLabel="Industry type"
                           placeholder="Select your industry"
-                          disabled={savingOrg}
-                          options={industrySelectOptions(organizationIndustryNames, organizationIndustry[0])}
+                          disabled={savingOrg || !industryEntity}
+                          options={industrySelectOptions(industryList.names, orgDraft.industryType, organizationIndustry[0])}
                         />
                       ) : organizationIndustry.join(', ')}
+                      {industryNote && (
+                        <p role="status" className={`mt-1 text-xs font-medium ${industryNote.tone === 'warning' ? 'text-amber-700' : 'text-gray-500'}`}>{industryNote.text}</p>
+                      )}
                     </Cell>
                     <Cell label="GSTIN">
                       {editingOrg ? (

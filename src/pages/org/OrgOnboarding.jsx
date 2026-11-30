@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { HeroPanel, AuthField, AuthStepper, AuthTopBar } from '@/components/auth/AuthShell';
 import { IndustrySelect } from '@/components/shared/IndustrySelect';
+import { changedIndustry, industryAfterServiceChange, profileIndustryEntity } from '@/utils/industry';
+import { SERVICE_TYPE_OPTIONS } from '@/data/serviceTypeOptions';
 import { FileText, MapPin, ArrowRight, Briefcase, Check, Info, PackageCheck, UserCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -27,10 +29,13 @@ const USE_CASE_OPTIONS = [
 
 export const OrgOnboarding = () => {
   const navigate = useNavigate();
-  const { completeOnboarding } = useAuth();
+  const { completeOnboarding, user } = useAuth();
 
+  // Sign-ups without a service type (for example through Google) choose it here, before the industry.
+  const needsServiceType = !user?.serviceType;
   const [form, setForm] = useState({
-    industryType: '',
+    serviceType: '',
+    industryType: user?.industryType || '',
     gstin: '',
     businessRegNumber: '',
     addressLine1: '',
@@ -39,10 +44,12 @@ export const OrgOnboarding = () => {
     useCases: {},
   });
   const [errors, setErrors] = useState({});
+  const serviceType = user?.serviceType || form.serviceType;
   const [submitting, setSubmitting] = useState(false);
 
   const validate = () => {
     const newErrors = {};
+    if (needsServiceType && !form.serviceType) newErrors.serviceType = 'Select what your organization verifies';
     if (!form.industryType.trim()) newErrors.industryType = 'Please select an industry type';
     if (!form.gstin.trim()) newErrors.gstin = 'GSTIN is required';
     else if (form.gstin.trim().length !== 15) newErrors.gstin = 'GSTIN must be exactly 15 characters';
@@ -59,7 +66,8 @@ export const OrgOnboarding = () => {
     e.preventDefault();
     if (!validate() || submitting) return;
     setSubmitting(true);
-    const result = await completeOnboarding(form);
+    // A saved industry that was not changed is left as it is.
+    const result = await completeOnboarding({ ...form, industryType: changedIndustry(form.industryType, user?.industryType) });
     setSubmitting(false);
 
     if (!result.success) {
@@ -86,6 +94,15 @@ export const OrgOnboarding = () => {
     if (errors[field]) setErrors(prev => ({ ...prev, [field]: '' }));
   };
 
+  const chooseServiceType = (value) => {
+    setForm((prev) => ({
+      ...prev,
+      serviceType: value,
+      industryType: industryAfterServiceChange({ from: prev.serviceType, to: value, selected: prev.industryType, saved: user?.industryType || '' }),
+    }));
+    setErrors((prev) => ({ ...prev, serviceType: '', industryType: '' }));
+  };
+
   return (
     <div className="flex h-[100dvh] gap-5 overflow-hidden bg-white p-3 sm:p-5">
       <HeroPanel />
@@ -104,9 +121,38 @@ export const OrgOnboarding = () => {
           <p className="mt-1 text-[13px] text-[#5b6a85] font-inter">Set up your organization to start using TruMarkZ.</p>
 
           <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-3.5">
+            {needsServiceType && (
+              <fieldset>
+                <legend className="mb-1.5 text-[13px] font-medium text-brand-dark font-inter">What does your organization verify?</legend>
+                <div role="radiogroup" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {SERVICE_TYPE_OPTIONS.map(({ value, label, description, icon: Icon }) => {
+                    const selected = form.serviceType === value;
+                    return (
+                      <label
+                        key={value}
+                        className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-blue/30 ${
+                          selected ? 'border-2 border-brand-blue bg-[#f1f6fe]' : errors.serviceType ? 'border-red-300 bg-red-50/30' : 'border-[#dfe6f1] bg-white hover:border-[#c5d1e4]'
+                        }`}
+                      >
+                        <input type="radio" name="service-type" value={value} checked={selected} onChange={() => chooseServiceType(value)} className="sr-only" />
+                        <Icon size={22} strokeWidth={1.5} className="mt-0.5 shrink-0 text-brand-blue" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-brand-dark font-inter">{label}</span>
+                          <span className="mt-0.5 block text-xs leading-snug text-[#5b6a85] font-inter">{description}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {errors.serviceType && <p className="mt-1.5 text-xs text-red-500 font-inter">{errors.serviceType}</p>}
+              </fieldset>
+            )}
+
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <IndustrySelect
                 label="Industry type"
+                entityType={profileIndustryEntity(serviceType)}
+                savedValue={user?.industryType}
                 value={form.industryType}
                 onChange={(v) => updateField('industryType', v)}
                 error={errors.industryType}

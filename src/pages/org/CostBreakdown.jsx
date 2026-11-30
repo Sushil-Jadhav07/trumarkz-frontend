@@ -18,6 +18,8 @@ import { BulkHumanResolvedUsers } from '@/components/shared/BulkHumanResolvedUse
 import { validateHumanExcelEmails } from '@/utils/humanEmail';
 import { validateHumanExcelPhones, humanPhoneBackendMessage } from '@/utils/humanPhone';
 import { uploadErrorText } from '@/utils/uploadErrors';
+import { useBatchGuard } from '@/hooks/useBatchGuard';
+import { BatchGuardNotices } from '@/components/shared/BatchGuardNotices';
 
 const formatCurrency = (value) => `₹${Number(value).toLocaleString('en-IN')}`;
 
@@ -31,6 +33,7 @@ export const CostBreakdown = () => {
     batchEntityType,
     selectedIndustry,
     selectedVerifications,
+    setSelectedVerifications,
     selectedPermission: storedPermission,
     humanPermission,
     batchData,
@@ -42,6 +45,9 @@ export const CostBreakdown = () => {
   const [typesLoading, setTypesLoading] = useState(true);
   const [submitting,  setSubmitting]  = useState(false);
   const [phoneError, setPhoneError] = useState('');
+  const guard = useBatchGuard({ userId: selectedIndustry?.[0]?.ownerId, flow: 'human', industry: selectedIndustry?.[0]?.name });
+  // Created on the server by an earlier attempt, with details still to be saved.
+  const partlyCreated = !!batchData?.ocrSubmission?.response && !batchData?.uploadResponse;
   useEffect(() => { setPhoneError(''); }, [selectedPermission, batchData?.file]);
 
   useEffect(() => {
@@ -110,8 +116,19 @@ export const CostBreakdown = () => {
       return;
     }
 
+    // A check that is no longer offered must not be sent along unseen.
+    if (!partlyCreated && selectedChecks.length !== selectedVerifications.length) {
+      setSelectedVerifications(selectedChecks.map((item) => item.id));
+      toast.error('Some selected checks are no longer available. Please review your checks.');
+      navigate('/org/verifications');
+      return;
+    }
+
     setSubmitting(true);
     try {
+      // Every request that creates something first re-reads the account.
+      const checked = guard.protect(verificationAPI, ['bulkUpload', 'bulkUploadDocuments', 'uploadOcrPhoto', 'uploadHumanDocument']);
+      if (partlyCreated) await guard.verify();
       if (batchData.ocrDraft) {
         const saved = batchData.ocrSubmission || {};
         const progress = {
@@ -128,7 +145,7 @@ export const CostBreakdown = () => {
             credentialVisibility: selectedPermission || 'private',
             schemaName: batchData.schemaName,
           },
-          api: verificationAPI, progress,
+          api: checked, progress,
           checkpoint: (state) => setBatchData((current) => ({
             ...current,
             ocrSubmission: { ...state, completedIds: [...state.completedIds],
@@ -138,6 +155,7 @@ export const CostBreakdown = () => {
         const savedCount = data.successful_users.length;
         const skippedCount = batchData.ocrDraft.records.length - savedCount;
         setBatchData((current) => ({ ...current, uploadResponse: data, recordCount: savedCount, selectedHumanTemplate: DEFAULT_HUMAN_TEMPLATE }));
+        setSelectedVerifications([]); // sent: the next batch starts clean, also after a reload
         toast.success(skippedCount > 0
           ? `${savedCount} records saved, ${skippedCount} documents skipped. See Batch Status for details.`
           : 'Batch created and reviewed documents saved');
@@ -147,7 +165,7 @@ export const CostBreakdown = () => {
       const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
       validateHumanExcelEmails(rows, selectedPermission);
       validateHumanExcelPhones(rows, selectedPermission, { phoneColumns: batchData.phoneColumns || [], batchType: batchEntityType || 'human' });
-      const { data } = await verificationAPI.bulkUpload(
+      const { data } = await checked.bulkUpload(
         batchData.file,
         batchData.batchName.trim(),
         batchData.description || '',
@@ -186,6 +204,7 @@ export const CostBreakdown = () => {
         selectedHumanTemplate: DEFAULT_HUMAN_TEMPLATE,
         uploadResponse: data,
       }));
+      setSelectedVerifications([]);
 
       if (totalSkipped > 0) {
         toast.success(`${totalUploaded} user${totalUploaded === 1 ? '' : 's'} created, ${totalSkipped} skipped — see Batch Status for details`);
@@ -193,6 +212,7 @@ export const CostBreakdown = () => {
         toast.success('Batch created successfully');
       }
     } catch (error) {
+      if (guard.handle(error)) return;
       const phoneMessage = humanPhoneBackendMessage(error);
       setPhoneError(phoneMessage);
       toast.error(phoneMessage || `${error?.holder ? `${error.holder}: ` : ''}${getApiError(error, error?.message || 'Failed to create batch')}`);
@@ -304,6 +324,7 @@ export const CostBreakdown = () => {
 
             <div className="mt-5">
               {phoneError && <p role="alert" className="mb-3 text-sm text-red-600">{phoneError}</p>}
+              <BatchGuardNotices guard={guard} onRetry={handleContinue} busy={submitting} createdAlready={partlyCreated} />
               {batchData?.ocrDraft && !batchData?.ocrSubmission?.response && <Button
                 variant="outline" className="mb-3 w-full" disabled={submitting}
                 onClick={() => navigate('/org/template', { state: { restoreOcrDraft: true } })}

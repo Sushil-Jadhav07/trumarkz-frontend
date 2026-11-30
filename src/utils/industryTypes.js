@@ -58,8 +58,14 @@ export const withCurrentIndustry = (names, current) => {
   return list;
 };
 
-export const industrySelectOptions = (names, current) =>
-  withCurrentIndustry(names, current).map((name) => ({ value: name, label: name }));
+// `saved` is the value already stored: it stays selectable while another one is picked, and is marked
+// "(current)" when the list no longer has it.
+export const industrySelectOptions = (names, current, saved) => {
+  const stored = String(saved ?? '').trim();
+  const unlisted = stored && !names.some((name) => name.toLowerCase() === stored.toLowerCase());
+  return withCurrentIndustry(withCurrentIndustry(names, stored), current)
+    .map((name) => ({ value: name, label: unlisted && name === stored ? `${name} (current)` : name }));
+};
 
 // Industry tags arrive as a comma-separated string in forms and as a list from the API.
 export const splitIndustryTags = (value) =>

@@ -30,17 +30,21 @@ export const loadIndustryTypes = async (entityType) => {
     : { items, live: true };
 };
 
+// No `entityType` (no list applies yet) gives an empty list and requests nothing.
 export const useIndustryTypes = (entityType) => {
-  const [state, setState] = useState({ items: FALLBACK_INDUSTRIES[entityType] || [], live: false, loading: true });
+  const pending = { entityType, items: FALLBACK_INDUSTRIES[entityType] || [], live: false, loading: !!entityType };
+  const [state, setState] = useState(pending);
 
   useEffect(() => {
+    if (!entityType) return undefined;
     let active = true;
-    setState((prev) => ({ ...prev, loading: true }));
     loadIndustryTypes(entityType).then((result) => {
-      if (active) setState({ ...result, loading: false });
+      if (active) setState({ ...result, entityType, loading: false });
     });
     return () => { active = false; };
   }, [entityType]);
 
-  return { ...state, names: state.items.map((item) => item.name) };
+  // Right after the type changes, never show the previous type's list.
+  const current = state.entityType === entityType ? state : pending;
+  return { ...current, names: current.items.map((item) => item.name) };
 };

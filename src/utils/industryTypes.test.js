@@ -34,6 +34,14 @@ test('a saved value outside the list stays selectable exactly once', () => {
   assert.deepEqual(industrySelectOptions(['A'], 'Z'), [{ value: 'A', label: 'A' }, { value: 'Z', label: 'Z' }]);
 });
 
+test('the stored value stays selectable and is marked when the list no longer has it', () => {
+  assert.deepEqual(industrySelectOptions(['IT'], 'IT', 'Education'), [
+    { value: 'IT', label: 'IT' }, { value: 'Education', label: 'Education (current)' },
+  ]);
+  assert.deepEqual(industrySelectOptions(['IT'], 'IT', 'IT'), [{ value: 'IT', label: 'IT' }]);
+  assert.deepEqual(industrySelectOptions(['IT'], '', ''), [{ value: 'IT', label: 'IT' }]);
+});
+
 test('a verification type category picks its industry list', () => {
   assert.equal(industryEntityForCategory('human'), 'human');
   assert.equal(industryEntityForCategory('product'), 'product');

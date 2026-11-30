@@ -11,6 +11,7 @@ import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { verificationAPI } from '@/services/api';
+import { DraftNotice } from '@/components/shared/DraftNotice';
 import {
   Cpu, Leaf, ArrowRight, ShoppingBag, Car, Shield,
   Activity, Factory, Sprout, Gem, Package,
@@ -116,6 +117,8 @@ export const SelectProductSector = () => {
             </button>
           }
         />
+
+        <DraftNotice className="mb-3" />
 
         {loading ? (
           <div role="status" aria-busy="true" aria-label="Loading product sectors" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-2">

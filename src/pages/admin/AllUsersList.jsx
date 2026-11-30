@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { IndustrySelect } from '@/components/shared/IndustrySelect';
+import { changedIndustry, industryAfterServiceChange, profileIndustryEntity } from '@/utils/industry';
 import { DhiwaysDetailsEditor } from '@/components/shared/DhiwaysDetailsEditor';
 import { SERVICE_TYPE_OPTIONS } from '@/data/serviceTypeOptions';
 import { normalizeDhiwayDetails } from '@/utils/dhiway';
@@ -403,7 +404,11 @@ const CreateUserModal = ({ isOpen, onClose, onSuccess }) => {
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setForm((f) => ({ ...f, service_type: value }))}
+                      onClick={() => setForm((f) => ({
+                        ...f,
+                        service_type: value,
+                        industry_type: industryAfterServiceChange({ from: f.service_type, to: value, selected: f.industry_type }),
+                      }))}
                       className={`flex items-center gap-2 rounded-lg border-2 px-3 py-2 text-left transition-all duration-200 ${
                         selected ? 'border-brand-blue bg-brand-blue/5' : 'border-gray-200 hover:border-gray-300'
                       }`}
@@ -417,6 +422,7 @@ const CreateUserModal = ({ isOpen, onClose, onSuccess }) => {
             </div>
 
             <IndustrySelect
+              entityType={profileIndustryEntity(form.service_type)}
               value={form.industry_type}
               onChange={(v) => setForm((f) => ({ ...f, industry_type: v }))}
               disabled={submitting}
@@ -565,7 +571,8 @@ const EditUserModal = ({ isOpen, onClose, user, onSuccess }) => {
       if (form.organization_name.trim()) payload.organization_name = form.organization_name.trim();
       if (isOrg) {
         if (form.service_type) payload.service_type = form.service_type;
-        if (form.industry_type.trim()) payload.industry_type = form.industry_type.trim();
+        const industry = changedIndustry(form.industry_type, user.industry_type);
+        if (industry) payload.industry_type = industry;
         if (form.gstin.trim()) payload.gstin = form.gstin.trim();
         if (form.business_reg_number.trim()) payload.business_reg_number = form.business_reg_number.trim();
         if (form.address_line1.trim()) payload.address_line1 = form.address_line1.trim();
@@ -655,7 +662,11 @@ const EditUserModal = ({ isOpen, onClose, user, onSuccess }) => {
                         key={value}
                         type="button"
                         disabled={submitting}
-                        onClick={() => setForm((f) => ({ ...f, service_type: value }))}
+                        onClick={() => setForm((f) => ({
+                          ...f,
+                          service_type: value,
+                          industry_type: industryAfterServiceChange({ from: f.service_type, to: value, selected: f.industry_type, saved: user.industry_type || '' }),
+                        }))}
                         className={`flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1.5 text-left transition-all duration-200 disabled:opacity-50 ${
                           selected ? 'border-brand-blue bg-brand-blue/5' : 'border-gray-200 hover:border-gray-300'
                         }`}
@@ -673,6 +684,8 @@ const EditUserModal = ({ isOpen, onClose, user, onSuccess }) => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <IndustrySelect
                   dense
+                  entityType={profileIndustryEntity(form.service_type)}
+                  savedValue={user.industry_type}
                   value={form.industry_type}
                   onChange={(v) => setForm((f) => ({ ...f, industry_type: v }))}
                   disabled={submitting}

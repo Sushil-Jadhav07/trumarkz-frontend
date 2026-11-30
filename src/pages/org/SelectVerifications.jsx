@@ -14,6 +14,7 @@ import { ArrowRight, Check, Clock, Mail, RefreshCw, Shield, Zap } from 'lucide-r
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 import { batchOrigin } from '@/utils/batchOrigin';
+import { DraftNotice } from '@/components/shared/DraftNotice';
 
 export const SelectVerifications = () => {
   const navigate = useNavigate();
@@ -22,6 +23,7 @@ export const SelectVerifications = () => {
     selectedIndustry,
     selectedVerifications,
     setSelectedVerifications,
+    dismissDraftNotice,
   } = useApp();
 
   const [allTypes, setAllTypes] = useState([]);
@@ -69,6 +71,7 @@ export const SelectVerifications = () => {
       toast.error('Select at least one verification');
       return;
     }
+    dismissDraftNotice();
     navigate('/org/permissions');
   };
 
@@ -84,6 +87,8 @@ export const SelectVerifications = () => {
           title="Select Verifications"
           subtitle={`${selectedVerifications.length} selected`}
         />
+
+        <DraftNotice className="mb-3" />
 
         <Card className="overflow-hidden border border-blue-100 p-3 shadow-[0_18px_48px_-40px_rgba(37,99,235,0.35)] sm:p-4">
           <div className="mb-3 flex items-center justify-between gap-3">

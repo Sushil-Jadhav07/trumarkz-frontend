@@ -7,6 +7,8 @@ import { isCertificateAccessPage } from '@/utils/certificateAccess';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import toast from 'react-hot-toast';
 import { resolveHumanPermission } from '@/utils/humanPhone';
+import { batchIndustryResolution } from '@/utils/industry';
+import { isUnsentDraft, planHumanDraft } from '@/utils/batchDraft';
 
 const AppContext = createContext(null);
 const STORAGE_KEY = 'trumarkz_app_state';
@@ -53,12 +55,75 @@ export const AppProvider = ({ children }) => {
   const [currentRecord, setCurrentRecord] = useState(null);
   const [cartDocuments, setCartDocuments] = useState([]);
 
+  // Which user and batch industry the wizard was checked against. Kept in memory only, so a reload
+  // checks the profile again.
+  const [humanIndustryResolution, setHumanIndustryResolution] = useState(null);
+  // Why a draft or selection is gone, shown on a wizard's first step to the account it is addressed to.
+  const [notice, setNotice] = useState(null);
+  const draftNotice = notice && notice.ownerId === user?.id ? notice.text : '';
+  const dismissDraftNotice = () => setNotice(null);
+  const clearHumanDraft = () => {
+    setSelectedVerifications([]);
+    setSelectedTemplate(null);
+    setSelectedFields([]);
+    setBatchData(null);
+  };
+  const discardHumanDraft = () => { clearHumanDraft(); dismissDraftNotice(); };
+  // The profile may have changed: the wizard checks it again before the next step renders. The draft is
+  // kept until that check shows whether it still fits.
+  const markHumanIndustryUnresolved = () => setHumanIndustryResolution(null);
+  const applyHumanBatchIndustry = ({ industries, userId, newBatch = false }) => {
+    const next = industries.map((industry) => ({ ...industry, ownerId: userId }));
+    const plan = planHumanDraft({ current: selectedIndustry, next, batchData, selectedChecks: selectedVerifications.length, newBatch });
+    if (plan.reset) clearHumanDraft();
+    if (plan.lost) {
+      const { upload, created, name, from, to } = plan.lost;
+      const title = name ? ` “${name}”` : '';
+      const what = created
+        ? `Batch${title} was created, but not all of its details were saved; check it in Batches. The unfinished copy here was`
+        : upload ? `Your unsent batch${title} was` : 'Your selected checks were';
+      setNotice({ ownerId: userId, text: `${what} cleared because your industry changed from ${from} to ${to}.` });
+    }
+    setSelectedIndustry(next);
+    setBatchEntityType('human');
+    setHumanIndustryResolution(batchIndustryResolution(userId, next[0]?.name));
+    return { ...plan, draft: plan.offerResume ? batchData : null };
+  };
   // Product verification flow state
   const [selectedProductSector, setSelectedProductSector] = useState(persistedState.selectedProductSector ?? null);
   const [selectedProductVerifications, setSelectedProductVerifications] = useState(persistedState.selectedProductVerifications ?? []);
   const [selectedProductService, setSelectedProductService] = useState(persistedState.selectedProductService ?? null);
   const [selectedProductTemplate, setSelectedProductTemplate] = useState(persistedState.selectedProductTemplate ?? 'product-classic');
   const [productBatchData, setProductBatchData] = useState(null);
+
+  // The account the stored wizard state belongs to.
+  const [accountId, setAccountId] = useState(persistedState.accountId ?? null);
+  // Another account signed in in this browser: nothing of the previous account's batches carries over.
+  useEffect(() => {
+    if (!user?.id) return;
+    const otherProduct = !!accountId && accountId !== user.id;
+    const otherHuman = Array.isArray(selectedIndustry)
+      && selectedIndustry.some((industry) => industry?.ownerId && industry.ownerId !== user.id);
+    setAccountId(user.id);
+    if (!otherProduct && !otherHuman) return;
+    const lost = (otherProduct && (!!productBatchData || selectedProductVerifications.length > 0))
+      || (otherHuman && (isUnsentDraft(batchData) || selectedVerifications.length > 0));
+    if (otherProduct) {
+      setSelectedProductSector(null);
+      setSelectedProductVerifications([]);
+      setSelectedProductService(null);
+      setProductBatchData(null);
+    }
+    if (otherHuman) {
+      clearHumanDraft();
+      setSelectedIndustry(null);
+      setHumanIndustryResolution(null);
+    }
+    // Says what happened without showing anything that belonged to the other account.
+    setNotice(lost ? { ownerId: user.id, text: 'Unfinished batch details from another account in this browser were cleared.' } : null);
+    // Only an account change triggers this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   useEffect(() => {
     try {
@@ -75,17 +140,20 @@ export const AppProvider = ({ children }) => {
           selectedProductVerifications,
           selectedProductService,
           selectedProductTemplate,
+          accountId,
         })
       );
     } catch {
       // Ignore persistence failures.
     }
-  }, [batchEntityType, selectedIndustry, selectedVerifications, selectedPermission, humanPermissionChoice, selectedHumanTemplate, selectedProductSector, selectedProductVerifications, selectedProductService, selectedProductTemplate]);
+  }, [batchEntityType, selectedIndustry, selectedVerifications, selectedPermission, humanPermissionChoice, selectedHumanTemplate, selectedProductSector, selectedProductVerifications, selectedProductService, selectedProductTemplate, accountId]);
 
   return (
     <AppContext.Provider value={{
       batchEntityType, setBatchEntityType,
       selectedIndustry, setSelectedIndustry,
+      humanIndustryResolution, applyHumanBatchIndustry, markHumanIndustryUnresolved, discardHumanDraft,
+      draftNotice, dismissDraftNotice,
       selectedVerifications, setSelectedVerifications,
       selectedPermission, setSelectedPermission,
       humanPermission,

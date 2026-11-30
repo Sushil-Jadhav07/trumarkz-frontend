@@ -27,6 +27,8 @@ import {
 } from '@/data/productVerificationFlow';
 import { verificationAPI, triggerBlobDownload, getApiError } from '@/services/api';
 import { missingRequiredColumns } from '@/utils/schemaConfig';
+import { useBatchGuard } from '@/hooks/useBatchGuard';
+import { BatchGuardNotices } from '@/components/shared/BatchGuardNotices';
 
 // "+" is preserved (not stripped to "_") since it's canonical to backend
 // field names like third+party+qr1/third+party+qr2 — sanitizing it away
@@ -212,16 +214,20 @@ export const ProductTemplate = () => {
   // their own Excel's record names and a document-upload UI per record.
   const [warrantyReservation, setWarrantyReservation] = useState(null);
   const [warrantyReserving, setWarrantyReserving] = useState(false);
+  // Reserving serial numbers creates records on the server, so the account is re-read first.
+  const reservationGuard = useBatchGuard({ userId: user?.id, flow: 'product' });
+  const { protect, handle: handleCheck, reset: resetCheck } = reservationGuard;
 
   const runWarrantyReservation = useCallback((file) => {
     if (!file) return;
     setWarrantyReserving(true);
     setWarrantyReservation(null);
-    verificationAPI.reserveWarrantySerials(file)
+    resetCheck();
+    protect(verificationAPI, ['reserveWarrantySerials']).reserveWarrantySerials(file)
       .then(({ data }) => setWarrantyReservation(data))
-      .catch((err) => toast.error(getApiError(err, 'Failed to process the uploaded file')))
+      .catch((err) => { if (!handleCheck(err)) toast.error(getApiError(err, 'Failed to process the uploaded file')); })
       .finally(() => setWarrantyReserving(false));
-  }, []);
+  }, [protect, handleCheck, resetCheck]);
 
   // "Same Excel Rule": re-picking or replacing the Excel file must clear any
   // prior reservation — a stale reservation's serials belong to a different
@@ -432,6 +438,7 @@ export const ProductTemplate = () => {
         : [];
 
       setProductBatchData({
+        ownerId: user?.id,
         file: excelFile,
         batchName: batchNameValue,
         schemaName,
@@ -605,7 +612,7 @@ export const ProductTemplate = () => {
                       </div>
                     ) : warrantyReserving ? (
                       <LoadingSkeleton variant="table" label="Loading records" rows={3} columns={4}/>
-                    ) : !warrantyReservation ? (
+                    ) : !warrantyReservation && (reservationGuard.checkFailed || reservationGuard.change) ? null : !warrantyReservation ? (
                       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
                         <p className="max-w-xs font-inter text-xs text-red-600">Couldn't process this file — documents can't be submitted yet.</p>
                         <button
@@ -664,6 +671,7 @@ export const ProductTemplate = () => {
 
             {/* ══ BOTTOM — Continue button (full width) ══════════════════ */}
             <div className="border-t border-gray-100 bg-white px-8 py-5">
+              <BatchGuardNotices guard={reservationGuard} onRetry={() => runWarrantyReservation(excelFile)} busy={warrantyReserving} />
               <Button variant="primary" size="lg" className="w-full" onClick={handleContinue} icon={ArrowRight}>
                 Continue
               </Button>

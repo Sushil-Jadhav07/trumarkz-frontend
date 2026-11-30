@@ -36,7 +36,7 @@ import OTPVerification from '@/pages/org/OTPVerification';
 import WelcomeKYC from '@/pages/org/WelcomeKYC';
 import OrgOnboarding from '@/pages/org/OrgOnboarding';
 import OrgDashboard from '@/pages/org/OrgDashboard';
-import SelectIndustry from '@/pages/org/SelectIndustry';
+import { HumanIndustryGate, ProductServiceGate } from '@/components/shared/BatchIndustryStatus';
 import SelectVerifications from '@/pages/org/SelectVerifications';
 import DownloadTemplate from '@/pages/org/DownloadTemplate';
 import CostBreakdown from '@/pages/org/CostBreakdown';
@@ -179,11 +179,14 @@ const AnimatedRoutes = () => {
           <Route path="/dashboard" element={<ProtectedRoute><DashboardRedirect /></ProtectedRoute>} />
           <Route path="/org/onboarding" element={<ProtectedRoute><OrgOnboarding /></ProtectedRoute>} />
           <Route path="/org/dashboard" element={<ProtectedRoute><OrgDashboard /></ProtectedRoute>} />
-          <Route path="/org/industry" element={<SelectIndustry />} />
-          <Route path="/org/verifications" element={<SelectVerifications />} />
-          <Route path="/org/permissions" element={<PermissionSettings />} />
-          <Route path="/org/template" element={<DownloadTemplate />} />
-          <Route path="/org/costing" element={<CostBreakdown />} />
+          {/* Old industry picker URL: a new batch resolves the profile industry instead. */}
+          <Route path="/org/industry" element={<Navigate to="/org/create-batch" replace />} />
+          <Route element={<ProtectedRoute><HumanIndustryGate /></ProtectedRoute>}>
+            <Route path="/org/verifications" element={<SelectVerifications />} />
+            <Route path="/org/permissions" element={<PermissionSettings />} />
+            <Route path="/org/template" element={<DownloadTemplate />} />
+            <Route path="/org/costing" element={<CostBreakdown />} />
+          </Route>
           {/* <Route path="/org/certificate-preview" element={<CertificatePreview />} /> */}
           <Route path="/org/create-batch" element={<CreateBatch />} />
           <Route path="/org/batch-status" element={<ProtectedRoute><BatchStatus /></ProtectedRoute>} />
@@ -192,11 +195,13 @@ const AnimatedRoutes = () => {
           <Route path="/org/record/:id" element={<RecordDetail />} />
 
           {/* ── Product verification flow ── */}
-          <Route path="/org/product/sector" element={<SelectProductSector />} />
-          <Route path="/org/product/verifications" element={<SelectProductVerifications />} />
-          <Route path="/org/product/service" element={<SelectProductService />} />
-          <Route path="/org/product/template" element={<ProductTemplate />} />
-          <Route path="/org/product/costing" element={<ProductCostBreakdown />} />
+          <Route element={<ProtectedRoute><ProductServiceGate /></ProtectedRoute>}>
+            <Route path="/org/product/sector" element={<SelectProductSector />} />
+            <Route path="/org/product/verifications" element={<SelectProductVerifications />} />
+            <Route path="/org/product/service" element={<SelectProductService />} />
+            <Route path="/org/product/template" element={<ProductTemplate />} />
+            <Route path="/org/product/costing" element={<ProductCostBreakdown />} />
+          </Route>
           {/* <Route path="/org/product/certificate-preview" element={<ProductCertificatePreview />} /> */}
           <Route path="/org/product/warranty" element={<ProtectedRoute><ProductWarrantyUpload /></ProtectedRoute>} />
           {/* ── QR routes ── */}

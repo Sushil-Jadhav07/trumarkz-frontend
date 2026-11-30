@@ -14,12 +14,12 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { StepWizard } from '@/components/ui/StepWizard';
-import { verificationAPI, authAPI, getApiError, triggerBlobDownload } from '@/services/api';
-import { matchProfileIndustry } from '@/utils/industry';
+import { verificationAPI, getApiError, triggerBlobDownload } from '@/services/api';
+import { useHumanBatchIndustry } from '@/hooks/useHumanBatchIndustry';
+import { BatchIndustryStatus } from '@/components/shared/BatchIndustryStatus';
+import { UnsentDraftPrompt } from '@/components/shared/UnsentDraftPrompt';
 import { verificationTypes } from '@/data/mockData';
 import { DOB_REQUIRED_MESSAGE } from '@/utils/partialSdc';
-import { loadIndustryTypes } from '@/hooks/useIndustryTypes';
-import { getBatchIndustry } from '@/utils/batchIndustry';
 import {
   getHumanTemplateHeaders,
   getIndustryTypeList,
@@ -1076,19 +1076,16 @@ export const CreateBatch = () => {
   const flowBatchType = location.state?.batchType || null;
   const flowSubMode = location.state?.subMode || null;
   const {
-    batchEntityType, setBatchEntityType,
+    batchEntityType,
     selectedIndustry,
-    setSelectedIndustry,
     selectedVerifications,
-    setSelectedVerifications,
     selectedPermission,
     humanPermission,
-    setSelectedTemplate,
-    setSelectedFields,
     setSelectedProductSector,
     setSelectedProductVerifications,
     setSelectedProductService,
     setProductBatchData,
+    discardHumanDraft,
   } = useApp();
 
   const arrivedFromVerificationFlow = location.state?.fromVerificationFlow === true;
@@ -1141,25 +1138,23 @@ export const CreateBatch = () => {
     }
   }, [hasVerificationFlow, batchType, subMode, flowSubMode]);
 
-  // The organization's industry lives in Profile, so a new batch starts at Verifications with it
-  // applied. The one-time picker is only shown when the profile has no industry the batch flow supports.
-  const startHumanFlow = async () => {
-    setBatchEntityType('human');
-    setSelectedVerifications([]);
-    setSelectedTemplate(null);
-    setSelectedFields([]);
-    const { items: humanList } = await loadIndustryTypes('human');
-    let industry = matchProfileIndustry(user?.industryType, humanList)
-      || matchProfileIndustry(getBatchIndustry(user?.id), humanList);
-    if (!industry && user?.organizationId) {
-      try {
-        const { data } = await authAPI.getOrganizationIndustryType(user.organizationId);
-        industry = matchProfileIndustry(data, humanList);
-      } catch { /* fall through to the picker */ }
-    }
-    setSelectedIndustry(industry ? [industry] : null);
-    navigate(industry ? '/org/verifications' : '/org/industry', { replace: true });
-  };
+  // The industry lives in Profile: a new batch resolves the saved one and starts at Verifications. When
+  // it can't be resolved, the reason is shown here instead.
+  const batchIndustry = useHumanBatchIndustry();
+  // An upload that was never sent is not thrown away: the user chooses to resume it or start over.
+  // Holds its own copy: the prompt must stay as it is while the route is leaving (a different view mounting
+  // in the exiting page would freeze the route transition).
+  const [unsentDraft, setUnsentDraft] = useState(null);
+  // Always from a fresh profile: the saved service type decides the flow, and without one the user is
+  // asked to choose it in Profile first.
+  const startNewBatch = () => batchIndustry.resolve({
+    newBatch: true,
+    onNotApplicable: () => startProductFlow(),
+    onResolved: ({ draft }) => {
+      if (draft) setUnsentDraft(draft);
+      else navigate('/org/verifications', { replace: true });
+    },
+  });
 
   const startProductFlow = () => {
     setSelectedProductSector(null);
@@ -1170,11 +1165,11 @@ export const CreateBatch = () => {
   };
 
   // Landing here fresh (not mid-wizard) with a known org service type —
-  // skip straight to that flow instead of showing the Human/Product picker.
+  // start right away instead of showing the Human/Product picker.
   useEffect(() => {
-    if (batchType || hasVerificationFlow || !orgServiceType) return;
-    if (orgServiceType === 'human') startHumanFlow();
-    else startProductFlow();
+    // Once the industry check has started it decides where to go.
+    if (batchType || hasVerificationFlow || !orgServiceType || batchIndustry.status !== 'idle') return;
+    startNewBatch();
   }, [batchType, hasVerificationFlow, orgServiceType]);
 
   const resetProductStep = () => {
@@ -1215,7 +1210,20 @@ export const CreateBatch = () => {
   }
 
   // Step 1: Choose batch type (skipped when the org's service type is already known)
+  if (unsentDraft) {
+    return (
+      <UnsentDraftPrompt
+        draft={unsentDraft}
+        onResume={() => navigate('/org/costing', { replace: true })}
+        onDiscard={() => { discardHumanDraft(); navigate('/org/verifications', { replace: true }); }}
+      />
+    );
+  }
+
   if (!batchType) {
+    if (batchIndustry.status !== 'idle') {
+      return <BatchIndustryStatus {...batchIndustry} onRetry={startNewBatch} />;
+    }
     if (orgServiceType) {
       return <AuthLayout title="Create Batch" />;
     }
@@ -1230,7 +1238,7 @@ export const CreateBatch = () => {
             {/* Human Verification */}
             <motion.button
               {...cardMotion(0)}
-              onClick={startHumanFlow}
+              onClick={startNewBatch}
               className={`${selectionCardClass} group min-h-[240px] text-left`}
             >
               <BlueRail />
@@ -1239,7 +1247,7 @@ export const CreateBatch = () => {
               </div>
               <h3 className="font-sora font-bold text-xl text-brand-dark mt-5 mb-2">Human Verification</h3>
               <p className="text-sm text-gray-500 font-inter leading-relaxed">
-                Select industry and verification checks, then upload single users or bulk import via Excel.
+                Select verification checks, then upload single users or bulk import via Excel.
               </p>
               <div className="flex items-center gap-1 mt-4 text-brand-blue text-sm font-inter font-medium">
                 Select <ChevronRight size={16} />
@@ -1249,7 +1257,7 @@ export const CreateBatch = () => {
             {/* Product Verification */}
             <motion.button
               {...cardMotion(1)}
-              onClick={startProductFlow}
+              onClick={startNewBatch}
               className={`${selectionCardClass} group min-h-[240px] text-left`}
             >
               <BlueRail />

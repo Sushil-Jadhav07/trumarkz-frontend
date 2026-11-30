@@ -2,10 +2,11 @@ import { CustomSelect } from '@/components/ui/CustomSelect';
 import { useIndustryTypes } from '@/hooks/useIndustryTypes';
 import { industrySelectOptions } from '@/utils/industryTypes';
 
-// A labelled industry picker fed by the backend list for `entityType`. The saved value stays
-// selectable even when it is no longer on the list, so a form that resends it still saves.
+// A labelled industry picker fed by the backend list for `entityType`. The stored value (`savedValue`)
+// stays selectable even when it is not on that list. `entityType={null}` means no service type is chosen
+// yet, so the picker waits for one.
 export const IndustrySelect = ({
-  label = 'Industry Type', entityType = 'organization', value, onChange, disabled, error, dense = false, placeholder = 'Select an industry',
+  label = 'Industry Type', entityType = 'organization', value, savedValue, onChange, disabled, error, dense = false, placeholder = 'Select an industry',
 }) => {
   const { names, loading } = useIndustryTypes(entityType);
   return (
@@ -16,10 +17,10 @@ export const IndustrySelect = ({
       <CustomSelect
         value={value || ''}
         onChange={onChange}
-        options={industrySelectOptions(names, value)}
-        placeholder={loading ? 'Loading industries…' : placeholder}
+        options={industrySelectOptions(names, value, savedValue)}
+        placeholder={!entityType ? 'Choose a service type first' : loading ? 'Loading industries…' : placeholder}
         ariaLabel={label || 'Industry'}
-        disabled={disabled}
+        disabled={disabled || !entityType}
         searchable
         searchPlaceholder="Search industries…"
         className="[&>button]:h-11 [&>button]:bg-[#f3f6fb] [&>button]:border-[#e1e7f0] [&>button]:text-[13px] [&>button]:font-medium"

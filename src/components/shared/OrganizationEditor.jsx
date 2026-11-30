@@ -4,6 +4,7 @@ import { RefreshCw, AlertTriangle } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { DhiwaysDetailsEditor } from '@/components/shared/DhiwaysDetailsEditor';
 import { IndustrySelect } from '@/components/shared/IndustrySelect';
+import { changedIndustry, industryAfterServiceChange, profileIndustryEntity } from '@/utils/industry';
 import { OrgSchemaConfigsPanel } from '@/components/shared/OrgSchemaConfigsPanel';
 import { SERVICE_TYPE_OPTIONS } from '@/data/serviceTypeOptions';
 import { normalizeDhiwayDetails, mergeSchemaConfigSpaces } from '@/utils/dhiway';
@@ -109,7 +110,8 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
       };
       if (form.organization_name.trim()) payload.organization_name = form.organization_name.trim();
       if (form.service_type) payload.service_type = form.service_type;
-      if (form.industry_type.trim()) payload.industry_type = form.industry_type.trim();
+      const industry = changedIndustry(form.industry_type, org.industry_type);
+      if (industry) payload.industry_type = industry;
       if (form.gstin.trim()) payload.gstin = form.gstin.trim();
       if (form.business_reg_number.trim()) payload.business_reg_number = form.business_reg_number.trim();
       if (form.address_line1.trim()) payload.address_line1 = form.address_line1.trim();
@@ -160,7 +162,11 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
                     key={value}
                     type="button"
                     disabled={submitting}
-                    onClick={() => setForm((f) => ({ ...f, service_type: value }))}
+                    onClick={() => setForm((f) => ({
+                      ...f,
+                      service_type: value,
+                      industry_type: industryAfterServiceChange({ from: f.service_type, to: value, selected: f.industry_type, saved: org.industry_type || '' }),
+                    }))}
                     className={`flex items-center gap-2 rounded-lg border-2 px-3 py-2 text-left transition-all duration-200 disabled:opacity-50 ${
                       selected ? 'border-brand-blue bg-brand-blue/5' : 'border-gray-200 hover:border-gray-300'
                     }`}
@@ -173,7 +179,13 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
             </div>
           </div>
 
-          <IndustrySelect value={form.industry_type} onChange={(v) => setForm((f) => ({ ...f, industry_type: v }))} disabled={submitting} />
+          <IndustrySelect
+            entityType={profileIndustryEntity(form.service_type)}
+            savedValue={org.industry_type}
+            value={form.industry_type}
+            onChange={(v) => setForm((f) => ({ ...f, industry_type: v }))}
+            disabled={submitting}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="GSTIN" value={form.gstin} onChange={set('gstin')} placeholder="27ABCDE1234F1Z5" />

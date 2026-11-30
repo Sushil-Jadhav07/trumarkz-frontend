@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
+import { useBatchGuard } from '@/hooks/useBatchGuard';
+import { BatchGuardNotices } from '@/components/shared/BatchGuardNotices';
 import {
   PRODUCT_VERIFICATION_STEPS,
   PRODUCT_VERIFICATION_STEP_META,
@@ -37,6 +40,8 @@ export const ProductCostBreakdown = () => {
   const [allTypes, setAllTypes] = useState([]);
   const [typesLoading, setTypesLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const { user } = useAuth();
+  const guard = useBatchGuard({ userId: productBatchData?.ownerId || user?.id, flow: 'product' });
 
   // Set once the warranty batch is created and the upload response already
   // includes the created BatchUsers — lets the org attach documents right
@@ -129,6 +134,8 @@ export const ProductCostBreakdown = () => {
 
     setSubmitting(true);
     try {
+      // Every request that creates something first re-reads the account.
+      const checked = guard.protect(verificationAPI, ['bulkUploadProducts', 'uploadWarrantyExcel']);
       if (isWarranty) {
         // Documents staged on the Template step (per record, keyed to its
         // reserved serial number) are sent together with the Excel + the
@@ -138,7 +145,7 @@ export const ProductCostBreakdown = () => {
         // BatchUser it creates for that row.
         const reservedSerialNos = productBatchData.reservedSerialNos || [];
         const documents = productBatchData.documents || [];
-        const { data } = await verificationAPI.uploadWarrantyExcel(
+        const { data } = await checked.uploadWarrantyExcel(
           productBatchData.file,
           productBatchData.batchName.trim(),
           productBatchData.description || '',
@@ -176,7 +183,7 @@ export const ProductCostBreakdown = () => {
       // supports row-level documents. QR1/QR2 come exclusively from the
       // verifier-report workflow (backend-assigned qr_slot); any internal-
       // only product document goes through a separate, standalone flow.
-      const { data } = await verificationAPI.bulkUploadProducts(
+      const { data } = await checked.bulkUploadProducts(
         productBatchData.file,
         productBatchData.batchName.trim(),
         selectedProductSector.title,
@@ -239,6 +246,7 @@ export const ProductCostBreakdown = () => {
       }
       navigate('/org/batch-status');
     } catch (error) {
+      if (guard.handle(error)) return;
       toast.error(getApiError(error, isWarranty ? 'Failed to submit warranty batch' : 'Failed to create product batch'));
     } finally {
       setSubmitting(false);
@@ -382,6 +390,7 @@ export const ProductCostBreakdown = () => {
             </div>
 
             <div className="mt-5">
+              <BatchGuardNotices guard={guard} onRetry={handleContinue} busy={submitting} />
               <Button
                 variant="primary"
                 size="lg"
