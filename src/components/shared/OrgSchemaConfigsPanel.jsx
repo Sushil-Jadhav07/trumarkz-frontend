@@ -74,7 +74,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
         setConfigs(list);
         onConfigsChange?.(list.filter((c) => c.is_active !== false));
       })
-      .catch((err) => toast.error(getApiError(err, 'Failed to load schema configurations')))
+      .catch((err) => toast.error(getApiError(err, 'Failed to load templates')))
       .finally(() => setLoading(false));
   };
 
@@ -262,7 +262,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (file.size > 1024 * 1024) { setFormErrors(['That file is too large to be a Dhiway schema (1 MB limit).']); return; }
+    if (file.size > 1024 * 1024) { setFormErrors(['That file is too large to be a Dhiway template (1 MB limit).']); return; }
     try {
       const text = await file.text();
       const parsed = parseDhiwaySchemaText(text);
@@ -291,7 +291,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       return;
     }
     if (!editingConfig && box.kind === 'empty') {
-      setJsonErrors(['Paste an example JSON object — it is the one input needed to register a schema.']);
+      setJsonErrors(['Paste an example JSON object — it is the one input needed to register a template.']);
       return;
     }
     let current = form;
@@ -314,20 +314,20 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
     // The Dhiway schema box: not valid JSON / not a schema is a blocking error here, before anything is sent.
     const dhiwayCheck = dhiwaySchemaForPayload(current.dhiway_schema_text, current.dhiway_schema_original);
     if (dhiwayCheck.error) {
-      setFormErrors([`Dhiway schema JSON: ${dhiwayCheck.error}`]);
+      setFormErrors([`Dhiway template JSON: ${dhiwayCheck.error}`]);
       return;
     }
 
     // Required by the API contract itself (SchemaConfigUpsertRequest.required).
     if (!current.schema_id.trim() || !current.space_id.trim() || !current.label.trim()) {
-      setFormErrors(['Schema ID, Space ID, and Label are all required']);
+      setFormErrors(['Template ID, Space ID, and Label are all required']);
       return;
     }
     // Registering the same Dhiway space + schema twice is refused (the server answers 400 as well).
     if (!editingConfig) {
       const existing = findRegisteredConfig(configs, { space_type: current.space_type, space_id: current.space_id, schema_id: current.schema_id });
       if (existing) {
-        setFormErrors([`This Dhiway schema is already registered as “${existing.label}”. Edit that configuration to create a new version instead.`]);
+        setFormErrors([`This Dhiway template is already registered as “${existing.label}”. Edit that configuration to create a new version instead.`]);
         return;
       }
     }
@@ -376,7 +376,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
         const body = err?.response?.data;
         const errors = (Array.isArray(body?.detail?.errors) && body.detail.errors.length ? body.detail.errors : null)
           || (Array.isArray(body?.errors) && body.errors.length ? body.errors : null)
-          || [getApiError(err, 'Invalid schema configuration')];
+          || [getApiError(err, 'Invalid template')];
         // Duplicate-label rejections belong on the Label field, verbatim; everything else stays in the list.
         const labelErrors = errors.filter((m) => /schema named/i.test(m));
         setLabelServerError(labelErrors[0] || '');
@@ -395,11 +395,11 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
           setListNotice({ tone: 'error', text: STALE_VERSION_MESSAGE + (serverMessage ? ` (${serverMessage})` : '') });
         } else {
           // Registration refused (for example another active configuration already uses this Dhiway schema).
-          setFormErrors([serverMessage || 'Another active configuration already uses this Dhiway schema.']);
+          setFormErrors([serverMessage || 'Another active configuration already uses this Dhiway template.']);
         }
         load();
       } else {
-        toast.error(getApiError(err, 'Failed to save schema configuration'));
+        toast.error(getApiError(err, 'Failed to save template'));
       }
     } finally {
       setSubmitting(false);
@@ -413,8 +413,8 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
           <div className="flex items-center gap-3.5">
             <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e8f0fe] text-brand-blue"><Layers size={21} strokeWidth={1.6} /></span>
             <div>
-              <h3 className="font-sora text-base font-semibold text-brand-dark">Schema configurations</h3>
-              <p className="mt-0.5 text-[13px] text-gray-500 font-inter">Optional custom schemas for your batches. Use the default layout or register your own.</p>
+              <h3 className="font-sora text-base font-semibold text-brand-dark">Templates</h3>
+              <p className="mt-0.5 text-[13px] text-gray-500 font-inter">Optional custom templates for your batches. Use the default layout or register your own.</p>
             </div>
           </div>
           <button
@@ -428,9 +428,9 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       )}
       {!columns && <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-brand-dark font-inter">Schema Configurations</p>
+          <p className="text-sm font-medium text-brand-dark font-inter">Templates</p>
           <p className="mt-0.5 text-xs text-gray-400 font-inter">
-            Use the organization's own Dhiway schema(s) and field names instead of the default layout. Optional — leave empty to keep using the default layout.
+            Use the organization's own Dhiway template(s) and field names instead of the default layout. Optional — leave empty to keep using the default layout.
           </p>
         </div>
         <button
@@ -480,7 +480,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       {unregistered.length > 0 && (
         <div className="mb-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3">
           <p className="text-xs font-semibold text-amber-800 font-inter">Dhiway Spaces not registered here yet</p>
-          <p className="mt-0.5 text-[11px] text-amber-700 font-inter">These spaces are on the profile but have no schema configuration. Registering one reuses its existing Space ID and Schema ID — nothing is created on Dhiway.</p>
+          <p className="mt-0.5 text-[11px] text-amber-700 font-inter">These spaces are on the profile but have no template. Registering one reuses its existing Space ID and Template ID — nothing is created on Dhiway.</p>
           <ul className="mt-2 space-y-1.5">
             {unregistered.map((row) => (
               <li key={`${row.space_type}-${row.space_id}-${row.schema_id}`} className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-inter">
@@ -510,7 +510,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                     <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e8f0fe] text-brand-blue"><TypeIcon size={21} strokeWidth={1.6} /></span>
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 text-[15px] font-semibold text-brand-dark font-inter">{shown}<span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">{list.length}</span></p>
-                      <p className="text-xs text-gray-500 font-inter">{list.length === 0 ? 'Default layout · No custom schema' : `${list.length} custom schema${list.length === 1 ? '' : 's'}`}</p>
+                      <p className="text-xs text-gray-500 font-inter">{list.length === 0 ? 'Default layout · No custom template' : `${list.length} custom template${list.length === 1 ? '' : 's'}`}</p>
                     </div>
                   </div>
                 );
@@ -529,7 +529,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
               {(columns || !isCollapsed) && (
                 <div className="divide-y divide-gray-100 bg-white">
                   {list.length === 0 ? (
-                    columns ? null : <p className="px-3.5 py-3 text-xs text-gray-400 font-inter">No {spaceLabel.toLowerCase()} schema configured — using the default layout.</p>
+                    columns ? null : <p className="px-3.5 py-3 text-xs text-gray-400 font-inter">No {spaceLabel.toLowerCase()} template configured — using the default layout.</p>
                   ) : (
                     list.map((config) => {
                       const locked = !canManage(config);
@@ -604,7 +604,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                           </div>
                           {config.is_active !== false && (
                             <div className="w-full rounded-lg border border-gray-100 bg-gray-50/40 p-2.5">
-                              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Schema image</p>
+                              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Template image</p>
                               <SchemaConfigImagePicker orgId={orgId} config={config} onUploaded={(updated) => { const next = updated?.config || updated; if (next?.id) setConfigs((list) => list.map((c) => (c.id === next.id ? { ...c, ...next } : c))); }} />
                             </div>
                           )}
@@ -667,7 +667,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                       onClick={() => openCreate(spaceType)}
                       className="flex items-center gap-1.5 text-xs font-semibold font-inter text-brand-blue hover:underline"
                     >
-                      <Plus size={13} /> {columns ? `Register ${spaceLabel.replace('Legacy / ', '').toLowerCase()} schema` : `Register a ${spaceLabel.toLowerCase()} schema`}
+                      <Plus size={13} /> {columns ? `Register ${spaceLabel.replace('Legacy / ', '').toLowerCase()} template` : `Register a ${spaceLabel.toLowerCase()} template`}
                     </button>
                   </div>
                 </div>
@@ -681,10 +681,10 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       <Modal
         isOpen={formOpen}
         onClose={() => !submitting && setFormOpen(false)}
-        title={editingConfig ? `Edit "${editingConfig.label}" (new version)` : 'Register Schema Configuration'}
+        title={editingConfig ? `Edit "${editingConfig.label}" (new version)` : 'Register Template'}
         description={editingConfig
-          ? 'Saving creates a new version; the previous active version is replaced. The Space ID and Schema ID stay as registered on Dhiway.'
-          : 'The Schema ID and Space ID must already exist on Dhiway — this only registers them here. It never creates a Dhiway Space or changes existing Dhiway IDs.'}
+          ? 'Saving creates a new version; the previous active version is replaced. The Space ID and Template ID stay as registered on Dhiway.'
+          : 'The Template ID and Space ID must already exist on Dhiway — this only registers them here. It never creates a Dhiway Space or changes existing Dhiway IDs.'}
         size="2xl"
         onSubmit={handleSubmit}
         formId="schema-config-form"
@@ -728,14 +728,14 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
 
           <Input
             label="Label"
-            placeholder="e.g. Acme Corp Default Human Schema"
+            placeholder="e.g. Acme Corp Default Human Template"
             value={form.label}
             error={labelError}
             onChange={(e) => { setLabelServerError(''); updateForm({ label: e.target.value }); }}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input label="Dhiway Schema ID" value={form.schema_id} onChange={(e) => updateForm({ schema_id: e.target.value })} />
+            <Input label="Dhiway Template ID" value={form.schema_id} onChange={(e) => updateForm({ schema_id: e.target.value })} />
             <Input label="Dhiway Space ID" value={form.space_id} onChange={(e) => updateForm({ space_id: e.target.value })} />
           </div>
 
@@ -743,10 +743,10 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <label htmlFor="schema-config-json" className="flex items-center gap-1.5 text-xs font-medium text-brand-dark font-inter">
-                  <Braces size={13} className="text-brand-blue" /> Example JSON / Sample Schema
+                  <Braces size={13} className="text-brand-blue" /> Example JSON / Sample Template
                 </label>
                 <p className="mt-0.5 text-[11px] text-gray-400 font-inter">
-                  Paste one example record — the only JSON you need. It is source data, not a Dhiway schema: every field is found with its exact
+                  Paste one example record — the only JSON you need. It is source data, not a Dhiway template: every field is found with its exact
                   name and type (nested objects and arrays too), but nothing is registered on Dhiway. Fields TruMarkZ fills itself, such as identity,
                   created_time and images, are never asked for.
                 </p>
@@ -842,13 +842,13 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <label htmlFor="dhiway-schema-json" className="flex items-center gap-1.5 text-xs font-medium text-brand-dark font-inter">
-                  <Braces size={13} className="text-brand-blue" /> Actual Dhiway schema JSON <span className="font-normal text-gray-500">(optional, authoritative)</span>
+                  <Braces size={13} className="text-brand-blue" /> Actual Dhiway template JSON <span className="font-normal text-gray-500">(optional, authoritative)</span>
                 </label>
                 <p className="mt-0.5 text-[11px] text-gray-500 font-inter">
-                  Optional. The real JSON of the Dhiway schema behind this Schema ID. When stored it is authoritative: only the fields it declares
+                  Optional. The real JSON of the Dhiway template behind this Template ID. When stored it is authoritative: only the fields it declares
                   are sent to Dhiway, and its required fields are checked before anything is sent. TruMarkZ cannot fetch it from Dhiway, so it is
                   only ever what is pasted here. The example above is compared with it when you save.
-                  {editingConfig ? ' The stored schema is kept unless you paste a new one or remove it explicitly; a blank box never removes it.' : ''}
+                  {editingConfig ? ' The stored template is kept unless you paste a new one or remove it explicitly; a blank box never removes it.' : ''}
                 </p>
               </div>
               <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-blue font-inter hover:bg-blue-50">
@@ -859,16 +859,16 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
             {editingConfig && form.dhiway_schema_original.trim() && (
               form.clear_dhiway_schema ? (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-100 bg-red-50 px-2.5 py-2">
-                  <p className="text-[11px] text-red-700 font-inter">The stored Dhiway schema will be removed when you save this version.</p>
+                  <p className="text-[11px] text-red-700 font-inter">The stored Dhiway template will be removed when you save this version.</p>
                   <button type="button" onClick={() => updateForm({ clear_dhiway_schema: false })} className="text-[11px] font-semibold text-brand-blue hover:underline font-inter">Undo</button>
                 </div>
               ) : (
                 <button
                   type="button"
-                  onClick={() => { if (window.confirm('Remove the stored Dhiway schema from this configuration when you save? The built-in layout is used without it.')) updateForm({ clear_dhiway_schema: true, dhiway_schema_text: '' }); }}
+                  onClick={() => { if (window.confirm('Remove the stored Dhiway template from this configuration when you save? The built-in layout is used without it.')) updateForm({ clear_dhiway_schema: true, dhiway_schema_text: '' }); }}
                   className="mt-2 text-[11px] font-semibold text-red-600 hover:underline font-inter"
                 >
-                  Remove stored Dhiway schema
+                  Remove stored Dhiway template
                 </button>
               )
             )}
@@ -885,7 +885,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
             {schemaBox.kind === 'invalid' && <p role="alert" className="mt-1.5 text-[11px] text-red-600 font-inter">{schemaBox.error}</p>}
             {schemaView && (
               <p className="mt-1.5 text-[11px] text-gray-600 font-inter">
-                <span className="font-semibold text-green-700">Valid schema.</span>{' '}
+                <span className="font-semibold text-green-700">Valid template.</span>{' '}
                 {schemaView.properties.length} field{schemaView.properties.length === 1 ? '' : 's'} on the certificate
                 {schemaView.required.length ? ` (${schemaView.required.length} required)` : ''}: <span className="font-mono">{schemaView.properties.slice(0, 12).join(', ')}{schemaView.properties.length > 12 ? '…' : ''}</span>
               </p>
@@ -975,7 +975,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
               <div>
                 <p className="text-xs font-medium text-brand-dark font-inter">Output mapping (manual)</p>
                 <p className="mt-0.5 mb-2 text-[11px] text-gray-500 font-inter">
-                  Which Dhiway property receives each TruMarkZ field. Entries here override the automatic ones the server derives from the Dhiway schema.
+                  Which Dhiway property receives each TruMarkZ field. Entries here override the automatic ones the server derives from the Dhiway template.
                 </p>
                 <datalist id="dhiway-output-columns">
                   {(schemaView?.properties || []).map((name) => <option key={name} value={name} />)}
@@ -1001,7 +1001,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
           </details>
 
           <p className="text-[11px] text-gray-500 font-inter">
-            The default {form.space_type} schema is chosen in Dhiway Spaces, not here.
+            The default {form.space_type} template is chosen in Dhiway Spaces, not here.
             {editingConfig?.is_default ? ' This configuration is currently the default.' : ''}
           </p>
           </div>

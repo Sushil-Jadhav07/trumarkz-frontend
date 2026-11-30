@@ -114,7 +114,7 @@ export const describeGenerateError = (err) => {
   if (status === 422) {
     const body = err?.response?.data;
     const list = (Array.isArray(obj?.errors) ? obj.errors : Array.isArray(body?.errors) ? body.errors : []).map((e) => (typeof e === 'string' ? e : e?.message || e?.msg || JSON.stringify(e))).filter(Boolean);
-    return { kind: 'validation', message: text || 'The Dhiway schema rejected this data. Nothing was sent.', errors: list };
+    return { kind: 'validation', message: text || 'The Dhiway template rejected this data. Nothing was sent.', errors: list };
   }
   if (status === 502) return { kind: 'dhiway', message: text || 'Dhiway returned an error. The authorization was released; you can retry.' };
   return { kind: 'other', message: text || '' };
@@ -160,7 +160,7 @@ export const BULK_RESULT_LABEL = {
 
 const WARNING_TITLES = {
   RECOMMENDED_INPUT_MISSING: 'Recommended column not mapped (nothing blocked)',
-  OUTPUT_MAP_EMPTY_UNVERIFIED: 'No Dhiway schema stored and no output map',
+  OUTPUT_MAP_EMPTY_UNVERIFIED: 'No Dhiway template stored and no output map',
   SCHEMA_PROPERTY_UNSOURCED: 'Dhiway fields with no value source',
   LAYOUT_FIELD_NOT_IN_SCHEMA: 'Built-in fields that will not be sent',
   SAMPLE_FIELD_UNMAPPED: 'Sample fields kept in TruMarkZ, not sent to Dhiway',
@@ -169,10 +169,10 @@ const WARNING_TITLES = {
   NESTED_FIELD_UNMAPPED: 'Nested sample fields without an intake column',
   SAMPLE_EMPTY: 'The sample record is empty',
   OUTPUT_KEY_UNSOURCED: 'An output map key has no input',
-  IDENTITY_FIELD_NOT_IN_SCHEMA: 'Schema is missing product_id / serial_no — SDC generation will be refused',
+  IDENTITY_FIELD_NOT_IN_SCHEMA: 'Template is missing product_id / serial_no — SDC generation will be refused',
   SAMPLE_FIELDS_SENT_UNVERIFIED: 'These example fields will be sent to Dhiway under their own names (not verified)',
-  SAMPLE_FIELD_NOT_IN_DHIWAY_SCHEMA: 'Example fields the Dhiway schema does not declare — kept in TruMarkZ, never sent',
-  SAMPLE_TYPE_MISMATCH: 'Example value type differs from the Dhiway schema',
+  SAMPLE_FIELD_NOT_IN_DHIWAY_SCHEMA: 'Example fields the Dhiway template does not declare — kept in TruMarkZ, never sent',
+  SAMPLE_TYPE_MISMATCH: 'Example value type differs from the Dhiway template',
 };
 
 // Server warning_details (and plain `warnings` from older responses) -> { warning: [], info: [] } rows
@@ -216,12 +216,12 @@ export const parseDhiwaySchemaText = (text) => {
     try { parsed = JSON.parse(parsed); } catch { return { kind: 'invalid', error: 'The quoted text is not valid JSON.' }; }
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { kind: 'invalid', error: 'Paste the Dhiway schema JSON object (it has "properties").' };
+    return { kind: 'invalid', error: 'Paste the Dhiway template JSON object (it has "properties").' };
   }
   const inner = parsed.properties && typeof parsed.properties === 'object'
     ? parsed
     : SCHEMA_WRAPPER_KEYS.map((k) => parsed[k]).find((v) => v && typeof v === 'object' && v.properties && typeof v.properties === 'object');
-  if (!inner) return { kind: 'invalid', error: 'This does not look like a Dhiway schema: it needs a "properties" object.' };
+  if (!inner) return { kind: 'invalid', error: 'This does not look like a Dhiway template: it needs a "properties" object.' };
   return { kind: 'ok', schema: parsed };
 };
 

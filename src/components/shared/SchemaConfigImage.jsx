@@ -99,7 +99,7 @@ export const SchemaConfigImagePicker = ({ orgId, config, onUploaded }) => {
             <ImagePlus size={13} /> {current ? 'Replace image' : 'Add image'}
           </button>
         )}
-        <p className="mt-1 text-[11px] text-gray-500 font-inter">PNG, JPEG or WebP, up to 5 MB. It shows the design of this schema’s label.</p>
+        <p className="mt-1 text-[11px] text-gray-500 font-inter">PNG, JPEG or WebP, up to 5 MB. It shows the design of this template’s label.</p>
         {problem && <p role="alert" className="mt-1 text-[11px] text-red-600 font-inter">{problem}</p>}
       </div>
     </div>

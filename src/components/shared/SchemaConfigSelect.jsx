@@ -57,10 +57,10 @@ export const SchemaConfigSelect = ({ orgId, spaceType, value, onChange, onConfig
   return (
     <div>
       <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-brand-dark font-inter">
-        <Layers size={12} className="text-gray-400" /> Schema
+        <Layers size={12} className="text-gray-400" /> Template
       </label>
       {withImages ? (
-        <div role="radiogroup" aria-label="Schema configuration for this batch" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div role="radiogroup" aria-label="Template for this batch" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {configs.map((c) => {
             const on = c.label === value;
             return (
@@ -88,7 +88,7 @@ export const SchemaConfigSelect = ({ orgId, spaceType, value, onChange, onConfig
         value={value || ''}
         onChange={onChange}
         disabled={disabled}
-        ariaLabel="Schema configuration for this batch"
+        ariaLabel="Template for this batch"
         options={configs.map((c) => ({ value: c.label, label: `${c.label}${c.is_default ? ' (Default)' : ''}` }))}
         // Only shown when nothing is selected, which only happens when there is no default schema:
         // the batch then uses the standard layout, not "the organization default".

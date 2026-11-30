@@ -238,7 +238,7 @@ const SingleHumanModal = ({ isOpen, onClose, onSuccess, selectedIndustry, select
       <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
         <div className="p-3 bg-blue-50 rounded-xl border border-blue-100">
           <p className="text-xs text-blue-700 font-inter font-semibold">Required fields: Full Name, Email{humanPhoneRequired(selectedPermission) ? ', Phone Number, Date of Birth' : ''}</p>
-          <p className="mt-1 text-[11px] text-blue-700/80 font-inter">Email, phone and date of birth are used by TruMarkZ to identify the holder and protect their reports. They appear on the certificate only if your Dhiway schema declares them.</p>
+          <p className="mt-1 text-[11px] text-blue-700/80 font-inter">Email, phone and date of birth are used by TruMarkZ to identify the holder and protect their reports. They appear on the certificate only if your Dhiway template declares them.</p>
         </div>
 
         <SchemaConfigSelect orgId={user?.id} spaceType="human" value={schemaName} onChange={setSchemaName} disabled={loading} />
@@ -1214,7 +1214,7 @@ export const CreateBatch = () => {
     return (
       <UnsentDraftPrompt
         draft={unsentDraft}
-        onResume={() => navigate('/org/costing', { replace: true })}
+        onResume={() => navigate(unsentDraft.resumeTo, { replace: true })}
         onDiscard={() => { discardHumanDraft(); navigate('/org/verifications', { replace: true }); }}
       />
     );

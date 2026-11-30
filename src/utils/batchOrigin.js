@@ -7,7 +7,7 @@ export const DEFAULT_BATCH_ORIGIN = '/org/dashboard';
 // Pages that belong to the new-batch wizard itself — never an origin.
 const WIZARD_PATHS = [
   '/org/create-batch', '/org/industry', '/org/verifications', '/org/permissions',
-  '/org/template', '/org/costing', '/org/certificate-preview',
+  '/org/template', '/org/data', '/org/costing', '/org/certificate-preview',
 ];
 
 export const isBatchWizardPath = (pathname = '') =>

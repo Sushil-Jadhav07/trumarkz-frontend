@@ -17,7 +17,7 @@ test('Back returns to the page the batch was started from', () => {
 
 test('wizard pages never become the origin; with nothing recorded it falls back to the dashboard', () => {
   const s = memory();
-  for (const p of ['/org/create-batch', '/org/industry', '/org/verifications', '/org/permissions', '/org/template', '/org/costing', '/org/product/sector']) {
+  for (const p of ['/org/create-batch', '/org/industry', '/org/verifications', '/org/permissions', '/org/template', '/org/data', '/org/costing', '/org/product/sector']) {
     assert.equal(isBatchWizardPath(p), true, p);
     trackBatchOrigin(p, s);
   }

@@ -1,21 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { useDropzone } from 'react-dropzone';
 import { AuthLayout } from '@/components/layout/AuthLayout';
-import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { StepWizard } from '@/components/ui/StepWizard';
-import { FileUpload } from '@/components/ui/FileUpload';
-import { ArrowRight, CheckCircle, Download, Eye, FileImage, Plus, RefreshCw, Upload, X, AlertTriangle, Camera, Layers, Images, FileSpreadsheet, FileText } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Eye, FileImage, Info, Pencil, Plus, RefreshCw, Upload, X, AlertTriangle, Camera, Layers, Images, FileSpreadsheet, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { SchemaConfigSelect } from '@/components/shared/SchemaConfigSelect';
+import { TemplatePreview } from '@/components/shared/TemplatePreview';
+import { CreatedBatchLock } from '@/components/shared/CreatedBatchLock';
+import { useHumanTemplates } from '@/hooks/useHumanTemplates';
+import { resolveTemplateChoice, templateChoiceOf } from '@/utils/humanTemplates';
+import { emptyUploadDraft, hasUploadData, sameUploadSource, uploadSource, withCurrentPhotos } from '@/utils/uploadDraft';
 import { HUMAN_VERIFICATION_STEPS, HUMAN_VERIFICATION_STEP_META, HUMAN_VERIFICATION_STEP_ROUTES } from '@/data/humanVerificationFlow';
 import { verificationAPI, triggerBlobDownload, getApiError } from '@/services/api';
-import { getVerificationApiTypes, getIndustryTypeList } from '@/utils/verificationFlow';
+import { getVerificationApiTypes } from '@/utils/verificationFlow';
 import { extractOcrDraft } from '@/utils/ocrSubmission';
 import { OcrAssignmentGroups, OcrAppliedAssignments } from '@/components/shared/OcrAssignmentGroups';
 import { OcrReviewGrid } from '@/components/shared/OcrReviewGrid';
@@ -662,6 +664,15 @@ const UserDocumentEntries = ({ mode, entries, onEntriesChange, selectedIds = [],
     e.target.value = '';
   };
 
+  // Dropping works like picking: one document in Single, all of them in Bulk.
+  const { getRootProps, isDragActive } = useDropzone({
+    accept: { 'image/*': [] }, noClick: true, noKeyboard: true,
+    onDrop: (accepted) => {
+      const files = mode === 'bulk' ? accepted : accepted.slice(0, 1);
+      if (files.length > 0) onEntriesChange((prev) => [...prev, ...files.map(makeEntry)]);
+    },
+  });
+
   // Fills each entry without a photo yet, in order, one selected file per slot.
   const handleBulkPhotosChange = (e) => {
     const files = Array.from(e.target.files || []);
@@ -717,13 +728,11 @@ const UserDocumentEntries = ({ mode, entries, onEntriesChange, selectedIds = [],
       <input ref={bulkPhotoInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleBulkPhotosChange} />
 
       {entries.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-gray-300 py-8 text-center">
-          <FileImage size={20} className="text-gray-300" />
-          <p className="max-w-[220px] font-inter text-xs text-gray-400">
-            {mode === 'bulk'
-              ? 'Select every document at once below — photo attachment is optional.'
-              : "Add each person's document one at a time — 1 document = 1 user."}
-          </p>
+        <div {...getRootProps({ className: dropArea(isDragActive) })}>
+          <FileImage size={22} className="text-slate-500" aria-hidden="true" />
+          <p className="font-inter text-sm font-medium text-brand-dark">{mode === 'bulk' ? 'Drag and drop document images' : 'Drag and drop a document image'}</p>
+          <button type="button" onClick={() => (mode === 'bulk' ? bulkDocInputRef : singleDocInputRef).current?.click()} className="font-inter text-sm font-semibold text-brand-blue hover:underline">Browse files</button>
+          <p className="font-inter text-xs text-slate-500">{mode === 'bulk' ? 'Select every document at once. Photos can be added afterwards.' : '1 document = 1 user. Add one person at a time.'}</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -789,7 +798,7 @@ const UserDocumentEntries = ({ mode, entries, onEntriesChange, selectedIds = [],
         </div>
       )}
 
-      {mode === 'bulk' ? (
+      {entries.length === 0 ? null : mode === 'bulk' ? (
         <>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button
@@ -900,47 +909,98 @@ const UserDocumentEntries = ({ mode, entries, onEntriesChange, selectedIds = [],
   );
 };
 
-export const DownloadTemplate = () => {
+// One dashed drop area, shared by the spreadsheet and the documents.
+const dropArea = (active) => `flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-8 text-center transition-colors ${active ? 'border-brand-blue bg-blue-50/60' : 'border-slate-300 bg-slate-50/50'}`;
+const EXCEL_TYPES = { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'], 'text/csv': ['.csv'] };
+
+const ExcelDrop = ({ file, onSelect }) => {
+  const { getRootProps, getInputProps, isDragActive, open, fileRejections } = useDropzone({
+    accept: EXCEL_TYPES, maxSize: 5242880, multiple: false, noClick: true,
+    onDrop: (accepted) => { if (accepted.length) onSelect(accepted[0]); },
+  });
+  return (
+    <div>
+      {file ? (
+        <div className="flex items-center gap-3 rounded-xl border border-brand-blue bg-blue-50/50 p-3">
+          <FileSpreadsheet size={20} className="shrink-0 text-brand-blue" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-inter text-sm font-medium text-brand-dark">{file.name}</p>
+            <p className="font-inter text-xs text-slate-500">{(file.size / 1024).toFixed(1)} KB</p>
+          </div>
+          <button type="button" onClick={() => onSelect(null)} aria-label={`Remove ${file.name}`} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"><X size={16} /></button>
+        </div>
+      ) : (
+        <div {...getRootProps({ className: dropArea(isDragActive) })}>
+          <input {...getInputProps()} />
+          <Upload size={22} className="text-slate-500" aria-hidden="true" />
+          <p className="font-inter text-sm font-medium text-brand-dark">Drag and drop your completed file</p>
+          <button type="button" onClick={open} className="font-inter text-sm font-semibold text-brand-blue hover:underline">Browse files</button>
+          <p className="font-inter text-xs text-slate-500">.xlsx or .csv · Maximum 5 MB</p>
+        </div>
+      )}
+      {!file && fileRejections.length > 0 && <p role="alert" className="mt-2 font-inter text-xs text-red-600">Use one .xlsx or .csv file of up to 5 MB.</p>}
+    </div>
+  );
+};
+
+// Step 4: the batch name and its records, from a spreadsheet or from document images.
+export const UploadData = () => {
   const navigate  = useNavigate();
-  const location = useLocation();
   const inputRef  = useRef(null);
-  const { selectedIndustry, selectedPermission: storedPermission, humanPermission, selectedVerifications, batchData, setBatchData, setSelectedHumanTemplate } = useApp();
+  const {
+    selectedPermission: storedPermission, humanPermission, selectedVerifications,
+    batchData, setBatchData, setSelectedHumanTemplate, templateChoice, setTemplateChoice, uploadDraft, updateUploadDraft,
+  } = useApp();
   const selectedPermission = humanPermission ?? storedPermission;
   const { user } = useAuth();
-  // Which configured dynamic schema (if any) this batch should use — see
-  // "Dynamic Schema change.md". '' means "use the organization's default
-  // (or the original fixed layout, if nothing is configured)" — the exact
-  // same behavior as before this feature existed.
-  const [schemaName, setSchemaName] = useState('');
-  const [schemaConfig, setSchemaConfig] = useState(null);
 
-  const baseFields = useMemo(() => withHumanPhoneField(BASE_FIELDS.map((field) => field.key === 'email'
-    ? { ...field, required: humanEmailRequired(selectedPermission) }
-    : field), selectedPermission), [selectedPermission]);
+  // Decided on arrival, so the page does not swap views while it is leaving.
+  const [created] = useState(() => (batchData?.ocrSubmission?.response && !batchData.uploadResponse ? batchData : null));
+  const [redirect] = useState(() => {
+    if (created) return '';
+    if (selectedVerifications.length === 0) return '/org/verifications';
+    return templateChoice?.ownerId === user?.id ? '' : '/org/template';
+  });
+  useEffect(() => {
+    if (redirect) navigate(redirect, { replace: true });
+  }, [redirect, navigate]);
 
-  const [excelFile,      setExcelFile]      = useState(null);
+  // Everything typed or picked here lives in the app, so it is still here after visiting other steps.
+  const stored = uploadDraft?.ownerId === user?.id ? uploadDraft : null;
+  const [blank] = useState(() => emptyUploadDraft(user?.id));
+  const draft = stored || blank;
+  const { excelFile, batchName: batchNameValue, uploadMode, docEntries, assignmentGroups, customFields, baseToggles } = draft;
+  const field = (key) => (value) => updateUploadDraft(key, value);
+  const setExcelFile = field('excelFile');
+  const setBatchNameValue = field('batchName');
+  const setDocEntries = field('docEntries');
+  const setAssignmentGroups = field('assignmentGroups');
+  const setCustomFields = field('customFields');
+  const setBaseToggles = field('baseToggles');
+
+  // The template chosen on step 3.
+  const templates = useHumanTemplates(user?.id);
+  const choice = templateChoice?.ownerId === user?.id ? templateChoice : null;
+  const resolved = templates.status === 'ok' ? resolveTemplateChoice(templates.options, choice) : null;
+  const option = resolved && resolved.status !== 'missing' ? resolved.option : null;
+  // With the list unavailable, only "no template name" (the organization's default) can still be used.
+  const template = option || (templates.status === 'error' && choice && !choice.label ? choice : null);
+  const schemaName = template?.label || '';
+  const schemaConfig = option?.config || null;
+  useEffect(() => {
+    if (option && choice && (choice.label !== option.label || choice.id !== option.id)) setTemplateChoice(templateChoiceOf(option, user.id));
+  }, [option, choice, setTemplateChoice, user?.id]);
+
+  const baseFields = useMemo(() => withHumanPhoneField(BASE_FIELDS.map((item) => item.key === 'email'
+    ? { ...item, required: humanEmailRequired(selectedPermission) }
+    : item), selectedPermission), [selectedPermission]);
+
   const [phoneError, setPhoneError] = useState('');
-  useEffect(() => { setPhoneError(''); }, [selectedPermission, excelFile]);
-  const [customFields,   setCustomFields]   = useState([]);
+  useEffect(() => { setPhoneError(''); }, [selectedPermission, excelFile, schemaName]);
   const [fieldInput,     setFieldInput]     = useState('');
   const [modalOpen,      setModalOpen]      = useState(false);
   const [downloading,    setDownloading]    = useState(false);
-  const [baseToggles,    setBaseToggles]    = useState({
-    full_name: true, email: true, phone_number: true,
-    dob: true, aadhar_number: true, pan_number: true,
-    license_no: true, gender: true, nationality: true,
-  });
-  const [batchNameValue, setBatchNameValue] = useState(() => {
-    const d = new Date();
-    return `Human Verification Batch ${String(d.getDate()).padStart(2,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${d.getFullYear()}`;
-  });
 
-  // 'single' | 'bulk' — only controls how entries get added in
-  // UserDocumentEntries; submission always goes through the same bulk
-  // documents call either way (see handleUploadDocuments).
-  const [uploadMode, setUploadMode] = useState('single');
-  const [docEntries, setDocEntries] = useState([]);
-  const [assignmentGroups, setAssignmentGroups] = useState([]);
   // Checked straight off each entry row (UserDocumentEntries' checkboxes) —
   // this is what the Gender/Nationality bar in OcrAssignmentGroups turns
   // into a new group on Apply. Lives here, not inside OcrAssignmentGroups,
@@ -952,50 +1012,26 @@ export const DownloadTemplate = () => {
   const [ocrResult,  setOcrResult]  = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewEntries, setReviewEntries] = useState({});
-  const entriesRef = useRef(docEntries);
-  entriesRef.current = docEntries;
+  // Actions that would remove something ask first: 'mode' (switching Single/Bulk) or 'reread'.
+  const [confirm, setConfirm] = useState(null);
   useEffect(() => {
     const ids = new Set(docEntries.map((entry) => entry.id));
-    setAssignmentGroups((previous) => previous.flatMap((group) => {
-      const entryIds = group.entryIds.filter((id) => ids.has(id));
-      return group.entryIds.length && !entryIds.length ? [] : [{ ...group, entryIds }];
-    }));
+    if (assignmentGroups.some((group) => group.entryIds.some((id) => !ids.has(id)))) {
+      setAssignmentGroups((previous) => previous.flatMap((group) => {
+        const entryIds = group.entryIds.filter((id) => ids.has(id));
+        return group.entryIds.length && !entryIds.length ? [] : [{ ...group, entryIds }];
+      }));
+    }
     setSelectedEntryIds((previous) => previous.filter((id) => ids.has(id)));
-  }, [docEntries]);
-
-  useEffect(() => () => {
-    entriesRef.current.forEach((entry) => {
-      URL.revokeObjectURL(entry.previewUrl);
-      if (entry.photoPreviewUrl) URL.revokeObjectURL(entry.photoPreviewUrl);
-    });
-  }, []);
-  useEffect(() => {
-    if (!location.state?.restoreOcrDraft || !batchData?.ocrDraft || batchData?.ocrSubmission?.response) return;
-    const draft = batchData.ocrDraft;
-    const entries = draft.records.map((record) => ({
-      id: record.localId, file: record.file, previewUrl: URL.createObjectURL(record.file),
-      photo: record.photo || null, photoPreviewUrl: record.photo ? URL.createObjectURL(record.photo) : null,
-      reviewAttachment: record.attachment || null,
-    }));
-    setDocEntries(entries);
-    setAssignmentGroups(draft.assignmentGroups || []);
-    setBatchNameValue(batchData.batchName);
-    setUploadMode(entries.length > 1 ? 'bulk' : 'single');
-    return () => entries.forEach((entry) => {
-      URL.revokeObjectURL(entry.previewUrl);
-      if (entry.photoPreviewUrl) URL.revokeObjectURL(entry.photoPreviewUrl);
-    });
-    // Restore only on this explicit navigation, not on subsequent draft edits.
+    // Only a changed document list needs pruning.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.key]);
+  }, [docEntries]);
 
   // Switching tabs is a fresh start — the two modes build their entries
   // differently enough (one-at-a-time vs multi-select) that carrying partial
-  // state across would be confusing, not helpful. Revoke every blob URL
-  // before clearing so nothing leaks (UserDocumentEntries only revokes on
-  // its own unmount, not when the parent swaps its entries array out).
-  const switchUploadMode = (nextMode) => {
-    if (nextMode === uploadMode) return;
+  // state across would be confusing, so any added documents are removed
+  // (after asking). Revoke every blob URL before clearing so nothing leaks.
+  const applyUploadMode = (nextMode) => {
     docEntries.forEach((entry) => {
       URL.revokeObjectURL(entry.previewUrl);
       if (entry.photoPreviewUrl) URL.revokeObjectURL(entry.photoPreviewUrl);
@@ -1003,7 +1039,12 @@ export const DownloadTemplate = () => {
     setDocEntries([]);
     setAssignmentGroups([]);
     setSelectedEntryIds([]);
-    setUploadMode(nextMode);
+    updateUploadDraft('uploadMode', nextMode);
+  };
+  const switchUploadMode = (nextMode) => {
+    if (nextMode === uploadMode) return;
+    if (docEntries.length) setConfirm({ type: 'mode', nextMode });
+    else applyUploadMode(nextMode);
   };
 
   const toggleEntrySelect = (id) =>
@@ -1034,8 +1075,8 @@ export const DownloadTemplate = () => {
   // Required fields (full_name, dob, gender, nationality) can't be toggled
   // off — see BASE_FIELDS.
   const toggleBase = (key) => {
-    const field = baseFields.find((f) => f.key === key);
-    if (field?.required) return;
+    const target = baseFields.find((f) => f.key === key);
+    if (target?.required) return;
     setBaseToggles((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
@@ -1074,6 +1115,12 @@ export const DownloadTemplate = () => {
     }
   };
 
+  // What Costing is prepared from. A prepared batch that still matches is kept as it is, including the
+  // reviewed document details.
+  const source = uploadSource({ draft, templateLabel: schemaName, permission: selectedPermission });
+  const prepared = batchData && !batchData.uploadResponse && !batchData.ocrSubmission?.response ? batchData : null;
+  const unchanged = !!prepared && sameUploadSource(prepared.source, source);
+
   const handleExcelSubmit = async () => {
     try {
       const arrayBuffer = await excelFile.arrayBuffer();
@@ -1082,25 +1129,23 @@ export const DownloadTemplate = () => {
       const rows       = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
       // Validate columns right here — the backend only checks this at final
-      // submit (Preview step), which is too late to be useful; catching it
-      // immediately on upload lets the org fix the file before going any
-      // further through Costing/Preview.
+      // submit, which is too late to be useful; catching it immediately on
+      // upload lets the org fix the file before going any further through
+      // Costing.
       // Only block on the fields PATCH /verification/batch-users/{user_id}
       // actually requires (full_name, dob, gender, nationality — see
       // baseFields). Email and Phone Number are additionally required in
-      // Permission Required Human batches. Phone aliases and schema mappings
-      // are checked separately below. Other selected template fields (
+      // Permission Required Human batches. Phone aliases and template mappings
+      // are checked separately below. Other selected columns (
       // aadhar_number, pan_number, license_no, and any custom
-      // fields the org added) is optional — their absence from the uploaded
-      // file is fine and must never block Continue. This used to check the
-      // full templateHeaders list, which wrongly treated those optional
-      // columns as blocking-required.
-      // Some headers carry a format hint from the generated template (e.g.
+      // fields the org added) are optional — their absence from the uploaded
+      // file is fine and must never block Continue.
+      // Some headers carry a format hint from the generated spreadsheet (e.g.
       // "DOB (YYYY-MM-DD)" sanitizes to "dob_yyyy_mm_dd") — match by prefix,
       // not exact equality, so those still count as present.
-      // With a schema, the org's own mapped/aliased column names count too (the server maps them
-      // before its own required-column check). Anything still unrecognised is left to the server
-      // rather than blocked here — it validates against the schema with its exact message.
+      // With a configured template, the org's own mapped/aliased column names count too (the server maps
+      // them before its own required-column check). Anything still unrecognised is left to the server
+      // rather than blocked here — it validates against the template with its exact message.
       const requiredHeaders = baseFields.filter((f) => f.required && f.key !== 'phone_number').map((f) => f.key);
       const missingHeaders = missingRequiredColumns(rows[0], requiredHeaders, schemaConfig, { prefixOk: true });
       if (missingHeaders.length > 0) {
@@ -1108,7 +1153,7 @@ export const DownloadTemplate = () => {
           toast.error(`Missing required columns: ${missingHeaders.join(', ')}`);
           return;
         }
-        toast(`Couldn't find a column for ${missingHeaders.join(', ')} — the server will check it against the "${schemaConfig.label}" schema when the batch is created.`, { icon: 'ℹ️', duration: 7000 });
+        toast(`Couldn't find a column for ${missingHeaders.join(', ')} — the server will check it against the "${schemaConfig.label}" template when the batch is created.`, { icon: 'ℹ️', duration: 7000 });
       }
       validateHumanExcelEmails(rows, selectedPermission, {
         emailColumns: schemaSourceColumns(schemaConfig).email || [],
@@ -1123,7 +1168,7 @@ export const DownloadTemplate = () => {
         .length;
       if (recordCount <= 0) { toast.error('The uploaded file has no data rows'); return; }
       setBatchData({
-        file: excelFile, batchName: batchNameValue, schemaName,
+        file: excelFile, batchName: batchNameValue, schemaName, templateName: template.name, source,
         description: '', recordCount, templateHeaders, phoneColumns,
         fileName: excelFile.name, costConfirmed: false, uploadResponse: null,
       });
@@ -1175,11 +1220,11 @@ export const DownloadTemplate = () => {
     swapEntry(id, { photo: file || null, photoPreviewUrl: file ? URL.createObjectURL(file) : null });
   };
 
-  const handleReviewDone = (draft) => {
+  const handleReviewDone = (reviewedDraft) => {
     setReviewOpen(false);
     setBatchData({
-      batchName: batchNameValue.trim(), schemaName, description: '', recordCount: draft.records.length,
-      costConfirmed: false, uploadResponse: null, ocrDraft: { ...draft, assignmentGroups: reviewAssignmentGroups },
+      batchName: batchNameValue.trim(), schemaName, templateName: template.name, source, description: '', recordCount: reviewedDraft.records.length,
+      costConfirmed: false, uploadResponse: null, ocrDraft: { ...reviewedDraft, assignmentGroups: reviewAssignmentGroups },
       ocrSubmission: { response: null, completedIds: [], photoSavedIds: [], savedAttachments: {} },
     });
     setSelectedHumanTemplate('classic-blue');
@@ -1189,258 +1234,234 @@ export const DownloadTemplate = () => {
   // Excel and Documents sit side-by-side — Continue uses whichever one the
   // org actually filled in. Excel takes priority if both happen to have data.
   const handleContinue = () => {
+    if (unchanged) {
+      if (prepared.ocrDraft && !batchNameValue.trim()) { toast.error('Enter a batch name'); return undefined; }
+      setBatchData({
+        ...prepared,
+        batchName: prepared.ocrDraft ? batchNameValue.trim() : batchNameValue,
+        ...(prepared.ocrDraft ? { ocrDraft: withCurrentPhotos(prepared.ocrDraft, draft) } : {}),
+      });
+      return navigate('/org/costing');
+    }
     if (excelFile) return handleExcelSubmit();
     if (docEntries.length > 0) return handleUploadDocuments();
     toast.error('Upload an Excel file or add document images to continue');
+    return undefined;
   };
 
+  if (redirect) return <AuthLayout title="Create batch" />;
+
+  const hasData = hasUploadData(draft);
+  const needsAssignment = !excelFile && docEntries.length > 0 && !allDocEntriesAssigned;
+  const blocker = !hasData ? 'Upload data to continue'
+    : needsAssignment ? 'Assign Gender & Nationality to continue'
+      : !template ? 'Choose a template to continue' : '';
+  const tab = (active) => `flex items-center gap-1.5 border-b-2 px-3 py-2 font-inter text-[13px] font-semibold transition-colors ${active ? 'border-brand-blue text-brand-blue' : 'border-transparent text-slate-500 hover:text-brand-dark'}`;
+  const link = 'inline-flex items-center gap-1.5 font-inter text-[13px] font-semibold text-brand-blue hover:underline disabled:opacity-50';
+  const notice = 'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 font-inter text-[13px] text-amber-800';
+  const reviewedCount = prepared?.ocrDraft?.records.length || 0;
+
   return (
-    <AuthLayout title="Upload Batch">
-      <div className="w-full mx-auto lg:max-w-none">
+    <AuthLayout title="Create batch">
+      <div className="mx-auto w-full max-w-[1120px]">
         <StepWizard
           steps={HUMAN_VERIFICATION_STEPS}
-          currentStep={HUMAN_VERIFICATION_STEP_META.template.currentStep}
+          currentStep={HUMAN_VERIFICATION_STEP_META.data.currentStep}
           stepRoutes={HUMAN_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
-        <PageHeader
-          title="Upload Verification Data"
-          subtitle="Fill in the Excel template or upload document images — whichever you use, then continue."
-          action={
-            <Button variant="outline" size="sm" icon={Download} onClick={() => setModalOpen(true)}>
-              Download Template
-            </Button>
-          }
-        />
+        <p className="font-inter text-xs uppercase tracking-wide text-slate-500">{HUMAN_VERIFICATION_STEP_META.data.label}</p>
+        <h1 className="mt-1 font-sora text-2xl font-bold text-brand-dark">Upload verification data</h1>
+        <p className="mt-1 font-inter text-sm text-slate-500">Name your batch and choose an upload method.</p>
 
-        <div>
-          <Card className="overflow-hidden border border-gray-100 p-0">
-
-            {/* ══ TOP — Batch Name (full width) ══════════════════════════ */}
-            <div className="border-b border-gray-100 bg-gray-50/60 px-8 py-6">
-              <label className="mb-1.5 block font-inter text-xs font-semibold uppercase tracking-widest text-gray-400">
-                Batch Name
-              </label>
-              <input
-                value={batchNameValue}
-                onChange={(e) => setBatchNameValue(e.target.value)}
-                className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 font-inter text-sm font-medium text-brand-dark outline-none transition-all placeholder:text-gray-300 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15"
-                placeholder="e.g. Healthcare Batch June 2026"
-              />
-              {/* Only appears once the organization has at least one active
-                  Human schema configured (see Profile → Schema
-                  Configurations) — otherwise this renders nothing and the
-                  batch uses the default layout, exactly as before. */}
-              <div className="mt-3 max-w-xs">
-                <SchemaConfigSelect orgId={user?.id} spaceType="human" value={schemaName} onChange={setSchemaName} onConfigChange={setSchemaConfig} />
+        {created ? <CreatedBatchLock batchName={created.batchName} /> : (
+          <>
+            <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:flex-row md:items-center">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="batch-name" className="mb-1.5 block font-inter text-sm font-semibold text-brand-dark">Batch name</label>
+                <input
+                  id="batch-name"
+                  value={batchNameValue}
+                  onChange={(e) => setBatchNameValue(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 font-inter text-sm text-brand-dark outline-none transition-colors placeholder:text-slate-400 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15"
+                  placeholder="e.g. Healthcare Batch June 2026"
+                />
+              </div>
+              <div className="flex min-w-0 items-center gap-4 border-slate-200 md:w-[45%] md:border-l md:pl-5">
+                <TemplatePreview orgId={user?.id} option={option} compact className="h-20 w-28 shrink-0 bg-white" />
+                <div className="min-w-0">
+                  <p className="font-inter text-xs text-slate-500">Selected template</p>
+                  <p className="font-sora text-base font-semibold text-brand-dark [overflow-wrap:anywhere]">
+                    {template?.name || (templates.status === 'loading' ? 'Loading…' : choice?.name || 'Not available')}
+                  </p>
+                  <button type="button" disabled={uploading} onClick={() => navigate('/org/template')} className={`mt-1 ${link}`}><Pencil size={14} /> Change template</button>
+                </div>
               </div>
             </div>
 
-            {/* ══ BODY — Two columns ══════════════════════════════════════ */}
-            <div className="flex min-h-0 flex-col lg:flex-row">
-
-              {/* ── LEFT — Excel Template ──────────────────────────────── */}
-              <div className="flex w-full shrink-0 flex-col border-b border-gray-100 bg-gray-50/30 lg:w-1/2 lg:border-b-0 lg:border-r">
-                <div className="flex items-center gap-2.5 border-b border-gray-100 bg-gray-50/60 px-6 py-4">
-                  <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${excelFile ? 'bg-green-100' : 'bg-blue-50'}`}>
-                    <Upload size={13} className={excelFile ? 'text-green-600' : 'text-brand-blue'} />
-                  </div>
-                  <div>
-                    <p className="font-inter text-sm font-semibold text-brand-dark">Excel Template</p>
-                    <p className="font-inter text-[11px] text-gray-400">.xlsx / .csv · Max 5 MB</p>
-                  </div>
-                  {excelFile && (
-                    <span className="ml-auto flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 font-inter text-[10px] font-bold text-green-700">
-                      <CheckCircle size={10} /> Ready
-                    </span>
-                  )}
+            <div className="mt-3 space-y-2">
+              {resolved?.status === 'missing' && (
+                <div role="alert" className={notice}>
+                  <span>The template “{choice?.name || choice?.label || 'Standard template'}” is no longer available. Choose another before continuing; your data is kept.</span>
                 </div>
-
-                <div className="border-b border-gray-100 p-6">
-                  <FileUpload
-                    label="Completed Excel or CSV file"
-                    fileType="xlsx"
-                    accept={{ 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'], 'text/csv': ['.csv'] }}
-                    selectedFile={excelFile}
-                    onFileSelect={setExcelFile}
-                    onRemove={() => setExcelFile(null)}
-                  />
-                  {humanPhoneRequired(selectedPermission) && <p className="mt-3 text-xs text-slate-600">Phone Number <span className="text-red-500">*</span>: include phone_number for every holder (phone, mobile and mobile_number also accepted).</p>}
-                  {phoneError && <p role="alert" className="mt-2 text-xs text-red-600">{phoneError}</p>}
+              )}
+              {templates.status === 'error' && (
+                <div role="alert" className={notice}>
+                  <span>Templates couldn’t be loaded{template ? '' : ', so your selected template can’t be checked'}.</span>
+                  <button type="button" onClick={templates.retry} className={link}><RefreshCw size={13} /> Retry</button>
                 </div>
-
-                <div className="flex-1 space-y-3 p-6">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-gray-200 bg-white p-4 text-center">
-                      <p className="font-sora text-2xl font-bold text-brand-dark">{templateHeaders.length}</p>
-                      <p className="mt-0.5 font-inter text-[11px] text-gray-400">Columns</p>
-                    </div>
-                    <div className="rounded-xl border border-gray-200 bg-white p-4 text-center">
-                      <p className="font-sora text-2xl font-bold text-brand-dark">{customFields.length}</p>
-                      <p className="mt-0.5 font-inter text-[11px] text-gray-400">Custom Fields</p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-gray-100 bg-white p-4">
-                    <p className="mb-3 font-inter text-[10px] font-bold uppercase tracking-widest text-gray-400">Checklist</p>
-                    <div className="space-y-2.5">
-                      {[
-                        { label: 'Batch name set',      done: Boolean(batchNameValue.trim()) },
-                        { label: 'Excel file uploaded', done: Boolean(excelFile) },
-                      ].map(({ label, done }) => (
-                        <div key={label} className="flex items-center gap-2.5">
-                          <div className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors ${done ? 'bg-green-100' : 'bg-gray-100'}`}>
-                            {done
-                              ? <CheckCircle size={10} className="text-green-600" />
-                              : <div className="h-1.5 w-1.5 rounded-full bg-gray-300" />}
-                          </div>
-                          <span className={`font-inter text-xs ${done ? 'text-brand-dark' : 'text-gray-400'}`}>{label}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+              )}
+              {!hasData && draft.lostFiles?.length > 0 && (
+                <div role="status" className={notice}>
+                  <span className="[overflow-wrap:anywhere]">Files can’t be kept after a page refresh. Add again: {draft.lostFiles.join(', ')}</span>
                 </div>
+              )}
+              {unchanged && reviewedCount > 0 && !excelFile && (
+                <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-green-200 bg-green-50 px-4 py-3 font-inter text-[13px] text-green-800">
+                  <span>Details reviewed for {reviewedCount} document{reviewedCount === 1 ? '' : 's'}. Continue to Costing keeps them.</span>
+                  <button type="button" disabled={uploading} onClick={() => setConfirm({ type: 'reread' })} className={link}>Review again</button>
+                </div>
+              )}
+              {prepared?.ocrDraft && !unchanged && hasData && (
+                <div role="status" className={notice}>
+                  <span>Your documents, assignments, template or permission changed since the review, so you’ll review the details again when you continue.</span>
+                </div>
+              )}
+              {excelFile && docEntries.length > 0 && (
+                <div role="status" className={notice}><span>Both are filled in. The spreadsheet is used; remove it to use the documents instead.</span></div>
+              )}
+            </div>
+
+            <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-start">
+              {/* ── Spreadsheet ── */}
+              <section aria-label="Excel or CSV" className="rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="flex flex-wrap items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600"><FileSpreadsheet size={20} /></span>
+                  <div className="min-w-[180px] flex-1">
+                    <h2 className="font-sora text-sm font-semibold text-brand-dark">Excel / CSV</h2>
+                    <p className="font-inter text-xs text-slate-500">Upload multiple records using the spreadsheet format.</p>
+                  </div>
+                  <button type="button" disabled={!template} onClick={() => setModalOpen(true)} className={link}><Download size={14} /> Download Excel template</button>
+                </div>
+                <fieldset disabled={uploading} className="mt-4">
+                  <ExcelDrop file={excelFile} onSelect={setExcelFile} />
+                </fieldset>
+                {humanPhoneRequired(selectedPermission) && <p className="mt-3 font-inter text-xs text-slate-600">Phone Number <span className="text-red-500">*</span>: include phone_number for every holder (phone, mobile and mobile_number also accepted).</p>}
+                {phoneError && <p role="alert" className="mt-2 font-inter text-xs text-red-600">{phoneError}</p>}
+                <p className="mt-3 flex items-center gap-2 font-inter text-xs text-slate-500"><Info size={15} className="shrink-0 text-brand-blue" /> Keep the required columns from the downloaded template.</p>
+              </section>
+
+              <div className="flex items-center justify-center xl:self-center" aria-hidden="true">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-200/70 font-inter text-xs font-semibold text-slate-600">OR</span>
               </div>
 
-              {/* ── RIGHT — Upload Documents (OCR) ────────────────────── */}
-              <div className="flex-1 bg-gray-50">
-                <div className="flex items-center gap-2.5 border-b border-gray-200 bg-white px-6 py-4">
-                  <div className={`flex h-7 w-7 items-center justify-center rounded-lg ${docEntries.length > 0 ? 'bg-green-100' : 'bg-blue-100'}`}>
-                    <FileImage size={13} className={docEntries.length > 0 ? 'text-green-600' : 'text-brand-blue'} />
-                  </div>
+              {/* ── Documents ── */}
+              <section aria-label="Upload documents" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-brand-blue"><FileImage size={20} /></span>
                   <div>
-                    <p className="font-inter text-sm font-semibold text-brand-dark">Upload Documents</p>
-                    <p className="font-inter text-[11px] text-gray-500">OCR extracts each user from their document image</p>
+                    <h2 className="font-sora text-sm font-semibold text-brand-dark">Upload documents</h2>
+                    <p className="font-inter text-xs text-slate-500">Extract verification data from document images.</p>
                   </div>
-                  {docEntries.length > 0 && (
-                    <span className="ml-auto flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-1 font-inter text-[10px] font-bold text-green-700">
-                      <CheckCircle size={10} /> Ready
-                    </span>
-                  )}
                 </div>
 
                 {/* Single: add one document (+ optional photo) at a time.
                     Bulk: multi-select every document at once, then multi-
                     select every photo at once — matched in selection order. */}
-                <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-gray-100 bg-white px-4 py-2 sm:px-6" role="group" aria-label="OCR upload header">
-                  <button
-                    type="button"
-                    onClick={() => switchUploadMode('single')}
-                    disabled={uploading}
-                    className={`flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2 font-inter text-xs font-semibold transition-colors ${uploadMode === 'single' ? 'border-brand-blue text-brand-blue' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
-                  >
-                    <Layers size={13} /> Single
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-b border-slate-200" role="group" aria-label="OCR upload header">
+                  <button type="button" onClick={() => switchUploadMode('single')} disabled={uploading} aria-pressed={uploadMode === 'single'} className={tab(uploadMode === 'single')}>
+                    <Layers size={14} /> Single
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => switchUploadMode('bulk')}
-                    disabled={uploading}
-                    className={`flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2 font-inter text-xs font-semibold transition-colors ${uploadMode === 'bulk' ? 'border-brand-blue text-brand-blue' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
-                  >
-                    <Images size={13} /> Bulk
+                  <button type="button" onClick={() => switchUploadMode('bulk')} disabled={uploading} aria-pressed={uploadMode === 'bulk'} className={tab(uploadMode === 'bulk')}>
+                    <Images size={14} /> Bulk
                   </button>
-
-                  <OcrAssignmentGroups
-                    entries={docEntries}
-                    groups={assignmentGroups}
-                    onChange={setAssignmentGroups}
-                    selectedIds={selectedEntryIds}
-                    onClearSelection={() => setSelectedEntryIds([])}
-                    disabled={uploading}
-                  />
-                  <div className="ml-auto flex shrink-0 items-center gap-3">
-                    {docEntries.length > 0 && (
-                      <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 font-inter">
-                        <input
-                          type="checkbox"
-                          checked={allEntriesSelected}
-                          aria-label="Select all users"
-                          ref={(node) => { if (node) node.indeterminate = selectedEntryIds.length > 0 && !allEntriesSelected; }}
-                          onChange={toggleSelectAllEntries}
-                          disabled={uploading}
-                          className="h-3.5 w-3.5 accent-blue-600"
-                        />
-                        All users
-                      </label>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setModalOpen(true)}
-                      className="flex items-center gap-1 font-inter text-xs font-semibold text-brand-blue hover:underline"
-                    >
-                      <Download size={12} /> Download Template
-                    </button>
-                  </div>
-                  <OcrAppliedAssignments groups={assignmentGroups} onChange={setAssignmentGroups} disabled={uploading} />
+                  <button type="button" disabled={!template} onClick={() => setModalOpen(true)} className={`ml-auto py-2 ${link}`}><Download size={14} /> Download Template</button>
                 </div>
 
-                <div className="border-b border-gray-100 p-6">
-                  <fieldset disabled={uploading}>
-                    <UserDocumentEntries
-                      mode={uploadMode}
+                {docEntries.length > 0 && (
+                  <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+                    <OcrAssignmentGroups
                       entries={docEntries}
-                      onEntriesChange={setDocEntries}
+                      groups={assignmentGroups}
+                      onChange={setAssignmentGroups}
                       selectedIds={selectedEntryIds}
-                      onToggleSelect={toggleEntrySelect}
-                      assignmentGroups={assignmentGroups}
+                      onClearSelection={() => setSelectedEntryIds([])}
+                      disabled={uploading}
                     />
-                  </fieldset>
-                </div>
-
-                <div className="space-y-3 p-6">
-                  {docEntries.length > 0 && !allDocEntriesAssigned && (
-                    <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
-                      <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />
-                      <p className="font-inter text-xs text-amber-700">
-                        {unassignedDocCount} of {docEntries.length} user{docEntries.length === 1 ? '' : 's'} still need{unassignedDocCount === 1 ? 's' : ''} Gender &amp; Nationality assigned — select them above, choose both, and click Apply before you can continue.
-                      </p>
-                    </div>
-                  )}
-                  <div className="rounded-xl border border-gray-200 bg-white p-4 text-center">
-                    <p className="font-sora text-2xl font-bold text-brand-dark">{docEntries.length}</p>
-                    <p className="mt-0.5 font-inter text-[11px] text-gray-400">Users Added</p>
+                    <label className="ml-auto flex items-center gap-1.5 font-inter text-xs font-semibold text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={allEntriesSelected}
+                        aria-label="Select all users"
+                        ref={(node) => { if (node) node.indeterminate = selectedEntryIds.length > 0 && !allEntriesSelected; }}
+                        onChange={toggleSelectAllEntries}
+                        disabled={uploading}
+                        className="h-3.5 w-3.5 accent-blue-600"
+                      />
+                      All users
+                    </label>
+                    <OcrAppliedAssignments groups={assignmentGroups} onChange={setAssignmentGroups} disabled={uploading} />
                   </div>
+                )}
 
-                  <div className="rounded-xl border border-gray-100 bg-white p-4">
-                    <p className="mb-3 font-inter text-[10px] font-bold uppercase tracking-widest text-gray-400">Checklist</p>
-                    <div className="space-y-2.5">
-                      {[
-                        { label: 'Batch name set',   done: Boolean(batchNameValue.trim()) },
-                        { label: 'Users added',      done: docEntries.length > 0 },
-                        ...(docEntries.length > 0 ? [{ label: 'Gender & Nationality assigned', done: allDocEntriesAssigned }] : []),
-                      ].map(({ label, done }) => (
-                        <div key={label} className="flex items-center gap-2.5">
-                          <div className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors ${done ? 'bg-green-100' : 'bg-gray-100'}`}>
-                            {done
-                              ? <CheckCircle size={10} className="text-green-600" />
-                              : <div className="h-1.5 w-1.5 rounded-full bg-gray-300" />}
-                          </div>
-                          <span className={`font-inter text-xs ${done ? 'text-brand-dark' : 'text-gray-400'}`}>{label}</span>
-                        </div>
-                      ))}
-                    </div>
+                <fieldset disabled={uploading} className="mt-3">
+                  <UserDocumentEntries
+                    mode={uploadMode}
+                    entries={docEntries}
+                    onEntriesChange={setDocEntries}
+                    selectedIds={selectedEntryIds}
+                    onToggleSelect={toggleEntrySelect}
+                    assignmentGroups={assignmentGroups}
+                  />
+                </fieldset>
+
+                {docEntries.length > 0 && (
+                  <p className="mt-2 font-inter text-xs text-slate-500">{docEntries.length} user{docEntries.length === 1 ? '' : 's'} added</p>
+                )}
+                {docEntries.length > 0 && !allDocEntriesAssigned && (
+                  <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+                    <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />
+                    <p className="font-inter text-xs text-amber-700">
+                      {unassignedDocCount} of {docEntries.length} user{docEntries.length === 1 ? '' : 's'} still need{unassignedDocCount === 1 ? 's' : ''} Gender &amp; Nationality assigned — select them above, choose both, and click Apply before you can continue.
+                    </p>
                   </div>
-                </div>
+                )}
+              </section>
+            </div>
+
+            <p className="mt-3 flex items-center gap-2 rounded-xl bg-slate-200/60 px-4 py-2.5 font-inter text-xs text-slate-600"><Info size={15} className="shrink-0 text-brand-blue" /> Review your records before continuing.</p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <Button variant="outline" disabled={uploading} onClick={() => navigate('/org/template')}><ArrowLeft size={16} /> Back to Template</Button>
+              <div className="flex flex-wrap items-center gap-3">
+                {blocker && <span className="font-inter text-[13px] text-slate-500">{blocker}</span>}
+                <Button onClick={handleContinue} disabled={uploading || !!blocker}>
+                  {uploading ? <><RefreshCw size={16} className="animate-spin" /> Uploading &amp; scanning…</> : <>Continue to Costing <ArrowRight size={16} /></>}
+                </Button>
               </div>
             </div>
-
-            {/* ══ BOTTOM — Back / Continue (full width) ══════════════════ */}
-            <div className="flex flex-col-reverse gap-3 border-t border-gray-100 bg-white px-8 py-5 sm:flex-row">
-              <Button variant="outline" size="lg" className="w-full sm:flex-1" onClick={() => navigate('/org/permissions')}>
-                Back
-              </Button>
-              <Button
-                variant="primary" size="lg" className="w-full sm:flex-1"
-                onClick={handleContinue}
-                disabled={uploading || (!excelFile && docEntries.length > 0 && !allDocEntriesAssigned)}
-                title={!excelFile && docEntries.length > 0 && !allDocEntriesAssigned ? `Assign Gender & Nationality for all ${docEntries.length} users first` : undefined}
-                icon={uploading ? RefreshCw : ArrowRight}
-              >
-                {uploading ? 'Uploading & scanning…' : 'Continue'}
-              </Button>
-            </div>
-          </Card>
-        </div>
+          </>
+        )}
       </div>
+
+      {confirm && (
+        <Modal isOpen onClose={() => setConfirm(null)} title={confirm.type === 'mode' ? 'Switch upload type?' : 'Review the documents again?'} size="md">
+          <p className="font-inter text-sm leading-6 text-brand-dark">
+            {confirm.type === 'mode'
+              ? `Switching to ${confirm.nextMode === 'bulk' ? 'Bulk' : 'Single'} removes the ${docEntries.length} document${docEntries.length === 1 ? '' : 's'} you added, with their photos and assigned values${prepared?.ocrDraft ? ', and the details you reviewed' : ''}.`
+              : 'The documents are read again, which replaces the corrections you made in the last review.'}
+          </p>
+          <Modal.Footer className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button onClick={() => {
+              const action = confirm;
+              setConfirm(null);
+              if (action.type === 'mode') applyUploadMode(action.nextMode);
+              else handleUploadDocuments();
+            }}>{confirm.type === 'mode' ? 'Switch and remove' : 'Read again'}</Button>
+          </Modal.Footer>
+        </Modal>
+      )}
 
       {/* ── Download Template Modal — action lives in the header next to
           Close now; the separate footer "Close" was redundant with the X. ── */}
@@ -1590,4 +1611,4 @@ export const DownloadTemplate = () => {
   );
 };
 
-export default DownloadTemplate;
+export default UploadData;

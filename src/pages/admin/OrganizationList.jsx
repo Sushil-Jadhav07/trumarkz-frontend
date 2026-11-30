@@ -195,13 +195,13 @@ export const OrganizationList = () => {
     const status = typeof org.has_dhiway_space === 'boolean' ? { ok: org.has_dhiway_space, server: true } : dhiwayStatus[org.id];
     if (status === undefined || status === 'loading') return <StatusText kind="neutral"><RefreshCw size={0} className="hidden" />Checking…</StatusText>;
     if (status === null) return <StatusText kind="neutral" title="Could not check — try Refresh">Unknown</StatusText>;
-    const via = status.ok ? [status.legacy && 'Dhiway Spaces', status.viaSchema && 'Schema Configurations'].filter(Boolean).join(' + ') : '';
+    const via = status.ok ? [status.legacy && 'Dhiway Spaces', status.viaSchema && 'Templates'].filter(Boolean).join(' + ') : '';
     return (
       <StatusText
         kind={status.ok ? 'good' : 'warning'}
         title={status.ok
-          ? (status.server ? 'Configured — a Dhiway Spaces row or an active Schema Configuration' : `Configured via ${via}`)
-          : 'No Dhiway space given yet (no Dhiway Spaces row and no active Schema Configuration) — SDC generation is blocked for this org'}
+          ? (status.server ? 'Configured — a Dhiway Spaces row or an active Template' : `Configured via ${via}`)
+          : 'No Dhiway space given yet (no Dhiway Spaces row and no active Template) — SDC generation is blocked for this org'}
       >
         {status.ok ? 'Configured' : 'Needs setup'}
       </StatusText>

@@ -57,7 +57,7 @@ export const DhiwaysDetailsEditor = ({ value = [], onChange, disabled, onSetDefa
             value={row.schema_id || ''}
             onChange={(e) => updateRow(i, 'schema_id', e.target.value)}
             disabled={disabled}
-            placeholder="Schema ID"
+            placeholder="Template ID"
             className="flex-1 h-9 rounded-lg border border-gray-200 px-3 text-sm font-inter text-brand-dark bg-white disabled:bg-gray-50 disabled:text-gray-500 focus:outline-none focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/10 transition-all"
           />
           <CustomSelect

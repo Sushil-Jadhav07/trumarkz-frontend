@@ -346,7 +346,7 @@ export const RESTORE_CONFIRM_MESSAGE = 'Restore this configuration? A new active
 export const restoreErrorMessage = (status, serverMessage) => {
   if (status === 403) return serverMessage || 'You are not allowed to restore this configuration.';
   if (status === 404) return serverMessage || 'This configuration no longer exists. The list has been refreshed.';
-  if (status === 409) return serverMessage || 'This configuration cannot be restored right now (another active configuration uses the same Dhiway schema, it is not the newest version, or its label is taken).';
+  if (status === 409) return serverMessage || 'This configuration cannot be restored right now (another active configuration uses the same Dhiway template, it is not the newest version, or its label is taken).';
   return serverMessage || 'The configuration could not be restored.';
 };
 
@@ -446,7 +446,7 @@ export const duplicateLabelError = (label, spaceType, configs, editingId) => {
   const clash = (configs || []).find(
     (c) => c.is_active && c.space_type === spaceType && c.id !== editingId && (c.label || '').trim().toLowerCase() === wanted,
   );
-  return clash ? `An active '${spaceType}' schema named '${clash.label}' already exists for this organization.` : '';
+  return clash ? `An active '${spaceType}' template named '${clash.label}' already exists for this organization.` : '';
 };
 
 // {semantic: value} dict <-> array of {key, value} rows for an editable list UI.

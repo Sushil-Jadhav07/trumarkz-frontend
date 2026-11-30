@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { resolveHumanPermission } from '@/utils/humanPhone';
 import { batchIndustryResolution } from '@/utils/industry';
 import { isUnsentDraft, planHumanDraft } from '@/utils/batchDraft';
+import { draftSummary, emptyUploadDraft, hasUploadData, restoreUploadDraft, revokeDraftPreviews, storedUploadDraft } from '@/utils/uploadDraft';
 
 const AppContext = createContext(null);
 const STORAGE_KEY = 'trumarkz_app_state';
@@ -51,6 +52,9 @@ export const AppProvider = ({ children }) => {
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [selectedFields, setSelectedFields] = useState([]);
   const [batchData, setBatchData] = useState(null);
+  // The chosen template and the Data step's input, kept while the user moves between steps.
+  const [templateChoice, setTemplateChoice] = useState(persistedState.templateChoice ?? null);
+  const [uploadDraft, setUploadDraft] = useState(() => restoreUploadDraft(persistedState.uploadDraft));
   const [credentialData, setCredentialData] = useState(null);
   const [currentRecord, setCurrentRecord] = useState(null);
   const [cartDocuments, setCartDocuments] = useState([]);
@@ -62,11 +66,24 @@ export const AppProvider = ({ children }) => {
   const [notice, setNotice] = useState(null);
   const draftNotice = notice && notice.ownerId === user?.id ? notice.text : '';
   const dismissDraftNotice = () => setNotice(null);
-  const clearHumanDraft = () => {
+  const updateUploadDraft = (key, value) => setUploadDraft((current) => {
+    const base = current && current.ownerId === user?.id ? current : emptyUploadDraft(user?.id);
+    return { ...base, [key]: typeof value === 'function' ? value(base[key]) : value };
+  });
+  const clearUploadDraft = () => {
+    revokeDraftPreviews(uploadDraft);
+    setUploadDraft(null);
+  };
+  // After a successful submission the next batch starts clean; the result stays on screen.
+  const finishHumanDraft = () => { clearUploadDraft(); setTemplateChoice(null); };
+  // A template belongs to the organization, not the industry, so an industry change keeps it.
+  const clearHumanDraft = ({ keepTemplate = false } = {}) => {
     setSelectedVerifications([]);
     setSelectedTemplate(null);
     setSelectedFields([]);
     setBatchData(null);
+    clearUploadDraft();
+    if (!keepTemplate) setTemplateChoice(null);
   };
   const discardHumanDraft = () => { clearHumanDraft(); dismissDraftNotice(); };
   // The profile may have changed: the wizard checks it again before the next step renders. The draft is
@@ -74,8 +91,9 @@ export const AppProvider = ({ children }) => {
   const markHumanIndustryUnresolved = () => setHumanIndustryResolution(null);
   const applyHumanBatchIndustry = ({ industries, userId, newBatch = false }) => {
     const next = industries.map((industry) => ({ ...industry, ownerId: userId }));
-    const plan = planHumanDraft({ current: selectedIndustry, next, batchData, selectedChecks: selectedVerifications.length, newBatch });
-    if (plan.reset) clearHumanDraft();
+    const upload = uploadDraft?.ownerId === userId ? uploadDraft : null;
+    const plan = planHumanDraft({ current: selectedIndustry, next, batchData, upload, selectedChecks: selectedVerifications.length, newBatch });
+    if (plan.reset) clearHumanDraft({ keepTemplate: plan.changed });
     if (plan.lost) {
       const { upload, created, name, from, to } = plan.lost;
       const title = name ? ` “${name}”` : '';
@@ -87,7 +105,10 @@ export const AppProvider = ({ children }) => {
     setSelectedIndustry(next);
     setBatchEntityType('human');
     setHumanIndustryResolution(batchIndustryResolution(userId, next[0]?.name));
-    return { ...plan, draft: plan.offerResume ? batchData : null };
+    const draft = plan.offerResume
+      ? draftSummary({ batchData, draft: upload, templateLabel: templateChoice?.label, permission: humanPermission ?? selectedPermission })
+      : null;
+    return { ...plan, draft };
   };
   // Product verification flow state
   const [selectedProductSector, setSelectedProductSector] = useState(persistedState.selectedProductSector ?? null);
@@ -102,12 +123,14 @@ export const AppProvider = ({ children }) => {
   useEffect(() => {
     if (!user?.id) return;
     const otherProduct = !!accountId && accountId !== user.id;
-    const otherHuman = Array.isArray(selectedIndustry)
-      && selectedIndustry.some((industry) => industry?.ownerId && industry.ownerId !== user.id);
+    const otherHuman = (Array.isArray(selectedIndustry)
+      && selectedIndustry.some((industry) => industry?.ownerId && industry.ownerId !== user.id))
+      || [uploadDraft, templateChoice].some((item) => item?.ownerId && item.ownerId !== user.id);
     setAccountId(user.id);
     if (!otherProduct && !otherHuman) return;
     const lost = (otherProduct && (!!productBatchData || selectedProductVerifications.length > 0))
-      || (otherHuman && (isUnsentDraft(batchData) || selectedVerifications.length > 0));
+      || (otherHuman && (isUnsentDraft(batchData) || selectedVerifications.length > 0
+        || hasUploadData(uploadDraft) || !!uploadDraft?.lostFiles?.length));
     if (otherProduct) {
       setSelectedProductSector(null);
       setSelectedProductVerifications([]);
@@ -141,12 +164,14 @@ export const AppProvider = ({ children }) => {
           selectedProductService,
           selectedProductTemplate,
           accountId,
+          templateChoice,
+          uploadDraft: storedUploadDraft(uploadDraft),
         })
       );
     } catch {
       // Ignore persistence failures.
     }
-  }, [batchEntityType, selectedIndustry, selectedVerifications, selectedPermission, humanPermissionChoice, selectedHumanTemplate, selectedProductSector, selectedProductVerifications, selectedProductService, selectedProductTemplate, accountId]);
+  }, [batchEntityType, selectedIndustry, selectedVerifications, selectedPermission, humanPermissionChoice, selectedHumanTemplate, selectedProductSector, selectedProductVerifications, selectedProductService, selectedProductTemplate, accountId, templateChoice, uploadDraft]);
 
   return (
     <AppContext.Provider value={{
@@ -161,6 +186,8 @@ export const AppProvider = ({ children }) => {
       selectedTemplate, setSelectedTemplate,
       selectedFields, setSelectedFields,
       batchData, setBatchData,
+      templateChoice, setTemplateChoice,
+      uploadDraft, updateUploadDraft, finishHumanDraft,
       credentialData, setCredentialData,
       currentRecord, setCurrentRecord,
       cartDocuments, setCartDocuments,

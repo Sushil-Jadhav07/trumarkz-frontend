@@ -75,9 +75,9 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
       await adminAPI.updateOrganization(org.id, { dhiways_details: rows });
       savedDhiwayRef.current = rows;
       setForm((f) => ({ ...f, dhiways_details: mergeSchemaConfigSpaces(f.dhiways_details, configs).rows }));
-      toast.success('Dhiway Spaces updated from Schema Configurations');
+      toast.success('Dhiway Spaces updated from Templates');
     } catch (err) {
-      toast.error(getApiError(err, 'Could not add the schema configuration’s space to Dhiway Spaces'));
+      toast.error(getApiError(err, 'Could not add the template’s space to Dhiway Spaces'));
     } finally {
       syncingRef.current = false;
     }
@@ -224,7 +224,7 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
           <div className="min-w-0 md:col-span-2">
             <label className="block text-sm font-medium text-brand-dark font-inter mb-1.5">Dhiway Spaces</label>
             <p className="mb-2 text-[11px] text-gray-500 font-inter">
-              Spaces from Schema Configurations below are added here automatically.
+              Spaces from Templates below are added here automatically.
             </p>
             <div className="[&>div>div]:flex-wrap [&_input]:min-w-0 [&_input]:basis-40">
             <DhiwaysDetailsEditor

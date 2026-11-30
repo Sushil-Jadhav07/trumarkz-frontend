@@ -407,7 +407,7 @@ export const ProductTemplate = () => {
             toast.error(`Missing required columns: ${missingHeaders.join(', ')}`);
             return;
           }
-          toast(`Couldn't find a column for ${missingHeaders.join(', ')} — the server will check it against the "${schemaConfig.label}" schema when the batch is created.`, { icon: 'ℹ️', duration: 7000 });
+          toast(`Couldn't find a column for ${missingHeaders.join(', ')} — the server will check it against the "${schemaConfig.label}" template when the batch is created.`, { icon: 'ℹ️', duration: 7000 });
         }
       }
 

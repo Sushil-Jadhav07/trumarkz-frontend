@@ -635,7 +635,7 @@ export const GenerateSDCModal = ({ batch, onClose, onGenerated, onConfirmed, liv
                 ))}
                 {dropped.length > 0 && (
                   <p className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-600 font-inter">
-                    Not sent to Dhiway (not in the schema): {dropped.join(', ')}
+                    Not sent to Dhiway (not in the template): {dropped.join(', ')}
                   </p>
                 )}
               </div>
@@ -683,7 +683,7 @@ export const GenerateSDCModal = ({ batch, onClose, onGenerated, onConfirmed, liv
       <div className="space-y-4">
         <p className="text-xs text-gray-500 font-inter">
           Select the records to generate digital credentials for in <span className="font-semibold text-brand-dark">{batch.name}</span> via
-          Dhiway Studio — the org, space, and schema all resolve automatically.
+          Dhiway Studio — the org, space, and template all resolve automatically.
         </p>
 
         {genError && (
@@ -733,7 +733,7 @@ export const GenerateSDCModal = ({ batch, onClose, onGenerated, onConfirmed, liv
                     {genError.errors.map((e, i) => <li key={i}>{e}</li>)}
                   </ul>
                 )}
-                <p className="text-xs text-red-700/90 font-inter">Nothing was sent to Dhiway. Check the organization's schema configuration.</p>
+                <p className="text-xs text-red-700/90 font-inter">Nothing was sent to Dhiway. Check the organization's template.</p>
               </>
             )}
           </div>

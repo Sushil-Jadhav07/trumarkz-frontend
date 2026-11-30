@@ -19,6 +19,7 @@ import { validateHumanExcelEmails } from '@/utils/humanEmail';
 import { validateHumanExcelPhones, humanPhoneBackendMessage } from '@/utils/humanPhone';
 import { uploadErrorText } from '@/utils/uploadErrors';
 import { useBatchGuard } from '@/hooks/useBatchGuard';
+import { isReadyForCosting } from '@/utils/uploadDraft';
 import { BatchGuardNotices } from '@/components/shared/BatchGuardNotices';
 
 const formatCurrency = (value) => `₹${Number(value).toLocaleString('en-IN')}`;
@@ -38,6 +39,9 @@ export const CostBreakdown = () => {
     humanPermission,
     batchData,
     setBatchData,
+    uploadDraft,
+    templateChoice,
+    finishHumanDraft,
   } = useApp();
   const selectedPermission = batchEntityType === 'product' || batchEntityType === 'warranty' ? storedPermission : humanPermission ?? storedPermission;
   const [agreed,      setAgreed]      = useState(Boolean(batchData?.costConfirmed));
@@ -50,13 +54,16 @@ export const CostBreakdown = () => {
   const partlyCreated = !!batchData?.ocrSubmission?.response && !batchData?.uploadResponse;
   useEffect(() => { setPhoneError(''); }, [selectedPermission, batchData?.file]);
 
+  // Decided once, on arrival: Costing needs a batch prepared from what the Data step holds now.
+  const [readyOnArrival] = useState(() => isReadyForCosting({
+    batchData, draft: uploadDraft, templateLabel: templateChoice?.label, permission: selectedPermission,
+  }));
   useEffect(() => {
-    // Both Excel and OCR remain drafts until the total cost is approved.
-    if (!(batchData?.file || batchData?.ocrDraft || batchData?.uploadResponse) || !batchData?.recordCount) {
-      toast.error('Upload the template file first');
-      navigate('/org/template', { replace: true });
-    }
-  }, [batchData?.file, batchData?.ocrDraft, batchData?.uploadResponse, batchData?.recordCount, navigate]);
+    if (readyOnArrival) return;
+    toast.error(batchData ? 'Your data or template changed. Continue from the Data step again.' : 'Upload your data first');
+    navigate('/org/data', { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Stable string key to avoid infinite refetch from object reference changes
   const industryKey = (() => {
@@ -112,7 +119,7 @@ export const CostBreakdown = () => {
 
     if (!(batchData?.file || batchData?.ocrDraft)) {
       toast.error('Upload the completed Excel file again');
-      navigate('/org/template');
+      navigate('/org/data');
       return;
     }
 
@@ -156,6 +163,7 @@ export const CostBreakdown = () => {
         const skippedCount = batchData.ocrDraft.records.length - savedCount;
         setBatchData((current) => ({ ...current, uploadResponse: data, recordCount: savedCount, selectedHumanTemplate: DEFAULT_HUMAN_TEMPLATE }));
         setSelectedVerifications([]); // sent: the next batch starts clean, also after a reload
+        finishHumanDraft();
         toast.success(skippedCount > 0
           ? `${savedCount} records saved, ${skippedCount} documents skipped. See Batch Status for details.`
           : 'Batch created and reviewed documents saved');
@@ -205,6 +213,7 @@ export const CostBreakdown = () => {
         uploadResponse: data,
       }));
       setSelectedVerifications([]);
+      finishHumanDraft();
 
       if (totalSkipped > 0) {
         toast.success(`${totalUploaded} user${totalUploaded === 1 ? '' : 's'} created, ${totalSkipped} skipped — see Batch Status for details`);
@@ -233,6 +242,8 @@ export const CostBreakdown = () => {
     </AuthLayout>
   );
 
+  if (!readyOnArrival) return <AuthLayout title="Costing" />;
+
   return (
     <AuthLayout title="Costing">
       <div className="mx-auto w-full max-w-[1380px]">
@@ -240,6 +251,7 @@ export const CostBreakdown = () => {
           steps={HUMAN_VERIFICATION_STEPS}
           currentStep={HUMAN_VERIFICATION_STEP_META.cost.currentStep}
           stepRoutes={HUMAN_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
 
         <section className="mt-4">
@@ -327,7 +339,7 @@ export const CostBreakdown = () => {
               <BatchGuardNotices guard={guard} onRetry={handleContinue} busy={submitting} createdAlready={partlyCreated} />
               {batchData?.ocrDraft && !batchData?.ocrSubmission?.response && <Button
                 variant="outline" className="mb-3 w-full" disabled={submitting}
-                onClick={() => navigate('/org/template', { state: { restoreOcrDraft: true } })}
+                onClick={() => navigate('/org/data')}
               >Edit documents &amp; assignments</Button>}
               <Button
                 variant="primary"

@@ -65,6 +65,15 @@ test('a changed industry explains cleared checks even before anything was upload
   assert.equal(planHumanDraft({ current: IT, next: HEALTH, batchData: { ...excel, uploadResponse: {} }, newBatch: true }).lost, null);
 });
 
+test('files on the Data step are an unsent draft before Costing was ever reached', () => {
+  const upload = { batchName: 'Half done', excelFile: { name: 'a.xlsx' }, docEntries: [] };
+  assert.equal(planHumanDraft({ current: IT, next: IT, batchData: null, upload, newBatch: true }).offerResume, true);
+  assert.deepEqual(planHumanDraft({ current: IT, next: HEALTH, batchData: null, upload, newBatch: true }).lost,
+    { upload: true, created: false, name: 'Half done', from: 'IT', to: 'Healthcare' });
+  const empty = { batchName: 'Name only', excelFile: null, docEntries: [] };
+  assert.equal(planHumanDraft({ current: IT, next: IT, batchData: null, upload: empty, newBatch: true }).offerResume, false);
+});
+
 test('another account clears the draft and reports nothing about it', () => {
   const plan = planHumanDraft({ current: IT, next: [{ id: 'it', name: 'IT', ownerId: 'u2' }], batchData: excel, newBatch: true });
   assert.equal(plan.reset, true);

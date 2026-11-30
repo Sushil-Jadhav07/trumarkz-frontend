@@ -192,10 +192,10 @@ export const Profile = () => {
       await authAPI.updateOwnProfile({ dhiwaysDetails: rows });
       updateUserProfile({ dhiwaysDetails: rows });
       setOrgDraft((d) => ({ ...d, dhiwaysDetails: mergeSchemaConfigSpaces(d.dhiwaysDetails || [], configs).rows }));
-      toast.success('Dhiway Spaces updated from Schema Configurations');
+      toast.success('Dhiway Spaces updated from Templates');
       await refreshUser?.();
     } catch (err) {
-      toast.error(getApiError(err, 'Could not add the schema configuration’s space to Dhiway Spaces'));
+      toast.error(getApiError(err, 'Could not add the template’s space to Dhiway Spaces'));
     } finally {
       syncingSchemaSpaces.current = false;
     }
@@ -658,7 +658,7 @@ export const Profile = () => {
                       <tr>
                         <th className="rounded-l-lg px-4 py-2.5">Verification type</th>
                         <th className="px-4 py-2.5">Space ID</th>
-                        <th className="px-4 py-2.5">Schema ID</th>
+                        <th className="px-4 py-2.5">Template ID</th>
                         <th className="rounded-r-lg px-4 py-2.5">Default</th>
                       </tr>
                     </thead>
@@ -686,7 +686,7 @@ export const Profile = () => {
             </section>
 
             {/* Schema configurations: each action is its own immediate API call, independent of the Edit above. */}
-            <section aria-label="Schema configurations" className="mb-4 rounded-xl border border-gray-100 bg-white p-5">
+            <section aria-label="Templates" className="mb-4 rounded-xl border border-gray-100 bg-white p-5">
               <OrgSchemaConfigsPanel orgId={user?.id} onConfigsChange={syncSchemaSpaces} layout="columns" dhiwaySpaces={user?.dhiwaysDetails || []} />
             </section>
           </>

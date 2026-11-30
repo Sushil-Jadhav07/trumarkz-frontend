@@ -52,6 +52,7 @@ export const PermissionSettings = () => {
           steps={HUMAN_VERIFICATION_STEPS}
           currentStep={HUMAN_VERIFICATION_STEP_META.permissions.currentStep}
           stepRoutes={HUMAN_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
         <PageHeader
           title="Permission Settings"

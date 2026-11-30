@@ -38,7 +38,8 @@ import OrgOnboarding from '@/pages/org/OrgOnboarding';
 import OrgDashboard from '@/pages/org/OrgDashboard';
 import { HumanIndustryGate, ProductServiceGate } from '@/components/shared/BatchIndustryStatus';
 import SelectVerifications from '@/pages/org/SelectVerifications';
-import DownloadTemplate from '@/pages/org/DownloadTemplate';
+import ChooseTemplate from '@/pages/org/ChooseTemplate';
+import UploadData from '@/pages/org/UploadData';
 import CostBreakdown from '@/pages/org/CostBreakdown';
 // import CertificatePreview from '@/pages/org/CertificatePreview';
 import CreateBatch from '@/pages/org/CreateBatch';
@@ -184,7 +185,8 @@ const AnimatedRoutes = () => {
           <Route element={<ProtectedRoute><HumanIndustryGate /></ProtectedRoute>}>
             <Route path="/org/verifications" element={<SelectVerifications />} />
             <Route path="/org/permissions" element={<PermissionSettings />} />
-            <Route path="/org/template" element={<DownloadTemplate />} />
+            <Route path="/org/template" element={<ChooseTemplate />} />
+            <Route path="/org/data" element={<UploadData />} />
             <Route path="/org/costing" element={<CostBreakdown />} />
           </Route>
           {/* <Route path="/org/certificate-preview" element={<CertificatePreview />} /> */}

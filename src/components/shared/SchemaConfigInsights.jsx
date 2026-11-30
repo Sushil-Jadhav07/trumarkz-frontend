@@ -37,7 +37,7 @@ export const SchemaDerivedInfo = ({ config }) => {
   const required = new Set(Array.isArray(config?.dhiway_schema_required) ? config.dhiway_schema_required : []);
   const outputs = Object.entries(config?.output_map || {});
   if (!properties.length && !outputs.length) {
-    return <p className="text-[11px] text-gray-500 font-inter">No Dhiway schema is stored, so the built-in certificate layout is used.</p>;
+    return <p className="text-[11px] text-gray-500 font-inter">No Dhiway template is stored, so the built-in certificate layout is used.</p>;
   }
   return (
     <div className="grid gap-2 md:grid-cols-2">
@@ -47,7 +47,7 @@ export const SchemaDerivedInfo = ({ config }) => {
           <ul className="flex flex-wrap gap-1.5 p-2.5">
             {properties.map((name) => (
               <li key={name} className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] text-brand-dark ring-1 ring-gray-200">
-                {name}{required.has(name) && <span title="Required by the Dhiway schema" className="ml-1 font-sans font-semibold text-red-500">*</span>}
+                {name}{required.has(name) && <span title="Required by the Dhiway template" className="ml-1 font-sans font-semibold text-red-500">*</span>}
               </li>
             ))}
           </ul>

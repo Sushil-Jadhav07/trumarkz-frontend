@@ -48,7 +48,7 @@ export const OrganizationDetails = ({ org }) => {
             {Array.isArray(org.dhiways_details) && org.dhiways_details.length ? <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {org.dhiways_details.map((row, index) => <div key={index} className="min-w-0 space-y-3 rounded-xl border border-gray-100 p-4">
                 <div className="flex flex-wrap gap-2 text-xs font-inter"><span className="capitalize text-gray-500">{row.space_type || 'Legacy'}</span>{row.default && <span className="text-brand-blue">Default</span>}</div>
-                <dl className="space-y-3"><Field label="Space ID" value={row.space_id} /><Field label="Schema ID" value={row.schema_id} />{row.schema_variant && <Field label="Schema Variant" value={row.schema_variant} />}</dl>
+                <dl className="space-y-3"><Field label="Space ID" value={row.space_id} /><Field label="Template ID" value={row.schema_id} />{row.schema_variant && <Field label="Template Variant" value={row.schema_variant} />}</dl>
               </div>)}
             </div> : <p className="text-sm text-gray-400 font-inter">No Dhiway spaces configured.</p>}
           </Section>
