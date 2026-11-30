@@ -13,7 +13,7 @@ const profile = (industry_type, industry_type_status, batch_industry_type = null
 const COMBINED = "Your saved industry 'Logistics & Transportation' is no longer available. Choose Logistics or Transportation. Please update your industry in Profile.";
 
 test('the list follows the service type; without one there is no list', () => {
-  assert.equal(profileIndustryEntity('product'), 'organization');
+  assert.equal(profileIndustryEntity('product'), 'product');
   assert.equal(profileIndustryEntity('human'), 'human');
   for (const type of ['', null, undefined, 'other']) assert.equal(profileIndustryEntity(type), null);
 });

@@ -7,11 +7,20 @@ import { industrySlug } from './industryTypes.js';
 // prepared for. -> null when it still matches, otherwise
 // { type: 'account' } | { type: 'service', serviceType } | { type: 'industry', from, to?, message? }
 // | { type: 'unavailable' } (the backend could not look the industry up)
+// A Product batch is prepared for one industry: the one the backend resolves from the saved Profile industry.
+const findProductChange = (profile, industry) => {
+  const status = profile.industry_type_status ?? null;
+  if (status === 'unset' || status === 'unsupported') return { type: 'industry', flow: 'product', from: industry, message: profile.industry_type_message };
+  const name = String(profile.batch_industry_type ?? '').trim();
+  if (!name || (status !== 'supported' && status !== 'mapped')) return { type: 'unavailable' };
+  return industrySlug(name) === industrySlug(industry) ? null : { type: 'industry', flow: 'product', from: industry, to: name };
+};
+
 export const findBatchChange = (profile, { userId, flow, industry }) => {
   if (profile.id !== userId) return { type: 'account' };
   const serviceType = profile.service_type || '';
   if (serviceType !== (flow === 'human' ? 'human' : 'product')) return { type: 'service', serviceType };
-  if (flow !== 'human') return null;
+  if (flow !== 'human') return industry ? findProductChange(profile, industry) : null;
   const result = batchIndustryFromProfile(profile);
   if (result.status === 'config') return { type: 'unavailable' };
   if (result.status === 'not_applicable') return { type: 'service', serviceType: 'product' };
@@ -21,7 +30,7 @@ export const findBatchChange = (profile, { userId, flow, industry }) => {
   return current.id === industrySlug(industry) ? null : { type: 'industry', from: industry, to: current.name };
 };
 
-export const describeBatchChange = ({ type, serviceType, from, to, message }) => {
+export const describeBatchChange = ({ type, flow, serviceType, from, to, message }) => {
   if (type === 'account') return 'A different account is now signed in in this browser.';
   if (type === 'service') {
     if (serviceType === 'product') return 'Your service type changed to Product Verification.';
@@ -29,7 +38,7 @@ export const describeBatchChange = ({ type, serviceType, from, to, message }) =>
     return 'Your organization no longer has a saved service type.';
   }
   if (to) return `Your industry changed from ${from} to ${to}.`;
-  return message || 'Your saved industry can no longer be used for Human batches.';
+  return message || `Your saved industry can no longer be used for ${flow === 'product' ? 'Product' : 'Human'} batches.`;
 };
 
 // The check itself could not be made: nothing was sent, and the user can retry.

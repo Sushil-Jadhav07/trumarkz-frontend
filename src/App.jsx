@@ -36,7 +36,7 @@ import OTPVerification from '@/pages/org/OTPVerification';
 import WelcomeKYC from '@/pages/org/WelcomeKYC';
 import OrgOnboarding from '@/pages/org/OrgOnboarding';
 import OrgDashboard from '@/pages/org/OrgDashboard';
-import { HumanIndustryGate, ProductServiceGate } from '@/components/shared/BatchIndustryStatus';
+import { HumanIndustryGate, ProductIndustryGate } from '@/components/shared/BatchIndustryStatus';
 import SelectVerifications from '@/pages/org/SelectVerifications';
 import ChooseTemplate from '@/pages/org/ChooseTemplate';
 import UploadData from '@/pages/org/UploadData';
@@ -46,10 +46,10 @@ import CreateBatch from '@/pages/org/CreateBatch';
 import BatchStatus, { BatchStatusDetail, WarrantyStatusDetail } from '@/pages/org/BatchStatus';
 import RecordDetail from '@/pages/org/RecordDetail';
 import PermissionSettings from '@/pages/org/PermissionSettings';
-import SelectProductSector from '@/pages/org/SelectProductSector';
 import SelectProductVerifications from '@/pages/org/SelectProductVerifications';
 import SelectProductService from '@/pages/org/SelectProductService';
 import ProductTemplate from '@/pages/org/ProductTemplate';
+import ProductChooseTemplate from '@/pages/org/ProductChooseTemplate';
 import ProductCostBreakdown from '@/pages/org/ProductCostBreakdown';
 // import ProductCertificatePreview from '@/pages/org/ProductCertificatePreview';
 import QRScanner from '@/pages/qr/QRScanner';
@@ -197,11 +197,12 @@ const AnimatedRoutes = () => {
           <Route path="/org/record/:id" element={<RecordDetail />} />
 
           {/* ── Product verification flow ── */}
-          <Route element={<ProtectedRoute><ProductServiceGate /></ProtectedRoute>}>
-            <Route path="/org/product/sector" element={<SelectProductSector />} />
+          <Route element={<ProtectedRoute><ProductIndustryGate /></ProtectedRoute>}>
+            <Route path="/org/product/sector" element={<Navigate to="/org/product/service" replace />} />
             <Route path="/org/product/verifications" element={<SelectProductVerifications />} />
             <Route path="/org/product/service" element={<SelectProductService />} />
-            <Route path="/org/product/template" element={<ProductTemplate />} />
+            <Route path="/org/product/template" element={<ProductChooseTemplate />} />
+            <Route path="/org/product/data" element={<ProductTemplate />} />
             <Route path="/org/product/costing" element={<ProductCostBreakdown />} />
           </Route>
           {/* <Route path="/org/product/certificate-preview" element={<ProductCertificatePreview />} /> */}

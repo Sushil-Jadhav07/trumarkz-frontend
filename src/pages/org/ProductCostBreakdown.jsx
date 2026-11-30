@@ -1,11 +1,11 @@
 import { LoadingSkeleton } from '@/components/shared/LoadingSkeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle, CheckSquare, Package, ReceiptText, RefreshCw } from 'lucide-react';
+import { CheckCircle, CheckSquare, Package, ReceiptText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Button } from '@/components/ui/Button';
+import { StepFooter } from '@/components/shared/StepFooter';
 import { Card } from '@/components/ui/Card';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { useApp } from '@/context/AppContext';
@@ -41,7 +41,7 @@ export const ProductCostBreakdown = () => {
   const [typesLoading, setTypesLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const { user } = useAuth();
-  const guard = useBatchGuard({ userId: productBatchData?.ownerId || user?.id, flow: 'product' });
+  const guard = useBatchGuard({ userId: productBatchData?.ownerId || user?.id, flow: 'product', industry: selectedProductSector?.title });
 
   // Set once the warranty batch is created and the upload response already
   // includes the created BatchUsers — lets the org attach documents right
@@ -55,16 +55,12 @@ export const ProductCostBreakdown = () => {
   useEffect(() => {
     if (!productBatchData?.file || !productBatchData?.recordCount) {
       toast.error('Upload the template file first');
-      navigate('/org/product/template', { replace: true });
+      navigate('/org/product/data', { replace: true });
     }
   }, [productBatchData, navigate]);
 
-  const sectorKey = [
-    selectedProductSector?.categoryName,
-    selectedProductSector?.title,
-  ]
-    .filter(Boolean)
-    .join(',');
+  // One name: the saved Product industry (categoryName and title are the same value).
+  const sectorKey = [...new Set([selectedProductSector?.categoryName, selectedProductSector?.title].filter(Boolean))].join(',');
 
   const fetchTypes = useCallback(async () => {
     setTypesLoading(true);
@@ -128,7 +124,7 @@ export const ProductCostBreakdown = () => {
 
     if (!productBatchData?.file) {
       toast.error('Upload the completed Excel file again');
-      navigate('/org/product/template');
+      navigate('/org/product/data');
       return;
     }
 
@@ -254,8 +250,16 @@ export const ProductCostBreakdown = () => {
   };
 
   return (
-    <AuthLayout title="Product Costing">
-      <div className="mx-auto w-full max-w-[1380px]">
+    <AuthLayout title="Product Costing" footer={warrantyUpload ? (
+      <StepFooter onNext={() => navigate('/org/batch-status')} nextLabel="Continue to Batch Status" />
+    ) : (
+      <StepFooter
+        onBack={() => navigate('/org/product/data')} backDisabled={submitting}
+        onNext={handleContinue} nextDisabled={!agreed || recordCount <= 0 || submitting}
+        nextLabel={submitting ? 'Creating Batch...' : isWarranty ? 'Submit Warranty Batch' : 'Continue'}
+      />
+    )}>
+      <div className="w-full mx-auto lg:max-w-none">
         {/* Once the warranty batch is actually created, this page is showing
             the final confirmation — not the costing step anymore — so the
             wizard should read as "Batch" (step 5), not "Costing" (step 4). */}
@@ -267,6 +271,7 @@ export const ProductCostBreakdown = () => {
               : PRODUCT_VERIFICATION_STEP_META.costing.currentStep
           }
           stepRoutes={isWarranty ? WARRANTY_VERIFICATION_STEP_ROUTES : PRODUCT_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
 
         <section className="mt-4">
@@ -308,11 +313,6 @@ export const ProductCostBreakdown = () => {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end">
-              <Button variant="primary" size="lg" onClick={() => navigate('/org/batch-status')} icon={ArrowRight}>
-                Continue to Batch Status
-              </Button>
-            </div>
           </Card>
         </div>
         ) : (
@@ -391,16 +391,6 @@ export const ProductCostBreakdown = () => {
 
             <div className="mt-5">
               <BatchGuardNotices guard={guard} onRetry={handleContinue} busy={submitting} />
-              <Button
-                variant="primary"
-                size="lg"
-                className="w-full"
-                onClick={handleContinue}
-                icon={submitting ? RefreshCw : ArrowRight}
-                disabled={!agreed || recordCount <= 0 || submitting}
-              >
-                {submitting ? 'Creating Batch...' : isWarranty ? 'Submit Warranty Batch' : 'Continue'}
-              </Button>
             </div>
           </Card>
         </div>

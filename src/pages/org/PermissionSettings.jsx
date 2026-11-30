@@ -5,9 +5,9 @@ import { useApp } from '@/context/AppContext';
 import { HUMAN_VERIFICATION_STEPS, HUMAN_VERIFICATION_STEP_META, HUMAN_VERIFICATION_STEP_ROUTES } from '@/data/humanVerificationFlow';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Button } from '@/components/ui/Button';
+import { StepFooter } from '@/components/shared/StepFooter';
 import { StepWizard } from '@/components/ui/StepWizard';
-import { ArrowRight, Check, Globe2, Fingerprint } from 'lucide-react';
+import { Check, Globe2, Fingerprint } from 'lucide-react';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -46,7 +46,7 @@ export const PermissionSettings = () => {
   };
 
   return (
-    <AuthLayout title="Permission Settings">
+    <AuthLayout title="Permission Settings" footer={<StepFooter onBack={() => navigate('/org/verifications')} onNext={handleContinue} />}>
       <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={HUMAN_VERIFICATION_STEPS}
@@ -106,15 +106,6 @@ export const PermissionSettings = () => {
               </motion.button>
             );
           })}
-        </div>
-
-        <div className="mt-8 flex flex-col-reverse sm:flex-row justify-end gap-3">
-          <Button variant="outline" size="lg" className="w-full sm:w-auto" onClick={() => navigate('/org/verifications')}>
-            Back
-          </Button>
-          <Button variant="primary" size="lg" className="w-full sm:w-auto" onClick={handleContinue} icon={ArrowRight}>
-            Continue
-          </Button>
         </div>
       </div>
     </AuthLayout>

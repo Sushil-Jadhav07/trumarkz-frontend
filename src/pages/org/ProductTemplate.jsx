@@ -9,11 +9,14 @@ import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { FileUpload } from '@/components/ui/FileUpload';
-import { ArrowRight, CheckCircle, Download, FileText, Image as ImageIcon, Plus, RefreshCw, Upload, X } from 'lucide-react';
+import { StepFooter } from '@/components/shared/StepFooter';
+import { CheckCircle, Download, FileText, Image as ImageIcon, Pencil, Plus, RefreshCw, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { SchemaConfigSelect } from '@/components/shared/SchemaConfigSelect';
+import { TemplatePreview } from '@/components/shared/TemplatePreview';
+import { useHumanTemplates } from '@/hooks/useHumanTemplates';
+import { resolveTemplateChoice, templateChoiceOf } from '@/utils/humanTemplates';
 import {
   PRODUCT_VERIFICATION_STEPS,
   PRODUCT_VERIFICATION_STEP_META,
@@ -125,10 +128,23 @@ export const ProductTemplate = () => {
     selectedProductService,
     selectedProductTemplate,
     setProductBatchData,
+    productTemplateChoice,
+    setProductTemplateChoice,
   } = useApp();
   const { user } = useAuth();
-  const [schemaName, setSchemaName] = useState('');
-  const [schemaConfig, setSchemaConfig] = useState(null);
+  // The template chosen on the previous step. Without one, that step opens first.
+  const [needsTemplate] = useState(() => productTemplateChoice?.ownerId !== user?.id);
+  const templates = useHumanTemplates(user?.id, selectedProductService?.id === 'warranty' ? 'warranty' : 'product');
+  const choice = productTemplateChoice?.ownerId === user?.id ? productTemplateChoice : null;
+  const resolved = templates.status === 'ok' ? resolveTemplateChoice(templates.options, choice) : null;
+  const option = resolved && resolved.status !== 'missing' ? resolved.option : null;
+  // With the list unavailable, only "no template name" (the organization's default) can still be used.
+  const template = option || (templates.status === 'error' && choice && !choice.label ? choice : null);
+  const schemaName = template?.label || '';
+  const schemaConfig = option?.config || null;
+  useEffect(() => {
+    if (option && choice && (choice.label !== option.label || choice.id !== option.id)) setProductTemplateChoice(templateChoiceOf(option, user.id));
+  }, [option, choice, setProductTemplateChoice, user?.id]);
 
   // Warranty's fixed-field list is read straight from the backend's own
   // generated template (see the effect below) instead of trusting the
@@ -215,7 +231,7 @@ export const ProductTemplate = () => {
   const [warrantyReservation, setWarrantyReservation] = useState(null);
   const [warrantyReserving, setWarrantyReserving] = useState(false);
   // Reserving serial numbers creates records on the server, so the account is re-read first.
-  const reservationGuard = useBatchGuard({ userId: user?.id, flow: 'product' });
+  const reservationGuard = useBatchGuard({ userId: user?.id, flow: 'product', industry: selectedProductSector?.title });
   const { protect, handle: handleCheck, reset: resetCheck } = reservationGuard;
 
   const runWarrantyReservation = useCallback((file) => {
@@ -314,9 +330,11 @@ export const ProductTemplate = () => {
 
   useEffect(() => {
     if (!selectedProductSector || !selectedProductService) {
-      navigate('/org/product/sector', { replace: true });
+      navigate('/org/create-batch', { replace: true });
+    } else if (needsTemplate) {
+      navigate('/org/product/template', { replace: true });
     }
-  }, [selectedProductSector, selectedProductService, navigate]);
+  }, [selectedProductSector, selectedProductService, needsTemplate, navigate]);
 
   // Both flows' fixed columns come from activeServiceHeaders (serviceHeaders
   // minus anything Product toggled off — see above; Warranty ignores
@@ -372,6 +390,7 @@ export const ProductTemplate = () => {
   };
 
   const handleContinue = async () => {
+    if (!template) { toast.error('Choose a template to continue'); return; }
     if (!excelFile) { toast.error('Please upload the completed Excel file'); return; }
 
     if (isWarranty) {
@@ -467,12 +486,13 @@ export const ProductTemplate = () => {
   ];
 
   return (
-    <AuthLayout title="Upload Product Data">
+    <AuthLayout title="Upload Product Data" footer={<StepFooter onBack={() => navigate('/org/product/template')} onNext={handleContinue} nextDisabled={!template} />}>
       <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={isWarranty ? WARRANTY_VERIFICATION_STEPS : PRODUCT_VERIFICATION_STEPS}
-          currentStep={isWarranty ? WARRANTY_VERIFICATION_STEP_META.template.currentStep : PRODUCT_VERIFICATION_STEP_META.template.currentStep}
+          currentStep={isWarranty ? WARRANTY_VERIFICATION_STEP_META.data.currentStep : PRODUCT_VERIFICATION_STEP_META.data.currentStep}
           stepRoutes={isWarranty ? WARRANTY_VERIFICATION_STEP_ROUTES : PRODUCT_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
 
         <PageHeader
@@ -500,11 +520,18 @@ export const ProductTemplate = () => {
                   className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 font-inter text-sm font-medium text-brand-dark outline-none transition-all placeholder:text-gray-300 focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/15"
                   placeholder="e.g. Electronics Batch June 2026"
                 />
-                {/* Only appears once the organization has at least one active
-                    schema configured for this entity type — otherwise
-                    renders nothing and the batch uses the default layout. */}
-                <div className="mt-3 max-w-xs">
-                  <SchemaConfigSelect orgId={user?.id} spaceType={isWarranty ? 'warranty' : 'product'} value={schemaName} onChange={setSchemaName} onConfigChange={setSchemaConfig} />
+                {/* The template picked on the previous step. */}
+                <div className="mt-4 flex items-center gap-4">
+                  <TemplatePreview orgId={user?.id} option={option} compact className="h-20 w-28 shrink-0 bg-white" />
+                  <div className="min-w-0">
+                    <p className="font-inter text-xs text-slate-500">Selected template</p>
+                    <p className="font-sora text-base font-semibold text-brand-dark [overflow-wrap:anywhere]">
+                      {template?.name || (templates.status === 'loading' ? 'Loading…' : choice?.name || 'Not available')}
+                    </p>
+                    {resolved?.status === 'missing' && <p role="alert" className="font-inter text-xs text-amber-700">This template is no longer available. Choose another before continuing.</p>}
+                    {templates.status === 'error' && <button type="button" onClick={templates.retry} className="font-inter text-xs font-semibold text-brand-blue hover:underline">Templates couldn’t be loaded. Retry</button>}
+                    <button type="button" onClick={() => navigate('/org/product/template')} className="mt-1 inline-flex items-center gap-1.5 font-inter text-[13px] font-semibold text-brand-blue hover:underline"><Pencil size={14} /> Change template</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -672,10 +699,7 @@ export const ProductTemplate = () => {
             {/* ══ BOTTOM — Continue button (full width) ══════════════════ */}
             <div className="border-t border-gray-100 bg-white px-8 py-5">
               <BatchGuardNotices guard={reservationGuard} onRetry={() => runWarrantyReservation(excelFile)} busy={warrantyReserving} />
-              <Button variant="primary" size="lg" className="w-full" onClick={handleContinue} icon={ArrowRight}>
-                Continue
-              </Button>
-            </div>
+</div>
 
           </Card>
         </div>

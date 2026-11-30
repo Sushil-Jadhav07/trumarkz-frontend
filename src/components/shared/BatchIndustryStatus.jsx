@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, RefreshCw, UserCog } from 'lucide-react';
 import { AuthLayout } from '@/components/layout/AuthLayout';
@@ -7,11 +7,12 @@ import { LoadingSkeleton } from '@/components/shared/LoadingSkeleton';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useHumanBatchIndustry } from '@/hooks/useHumanBatchIndustry';
-import { authAPI, getApiError } from '@/services/api';
-import { isBatchIndustryReady, resolveBatchIndustry } from '@/utils/industry';
+import { useProductBatchIndustry } from '@/hooks/useProductBatchIndustry';
+import { isBatchIndustryReady, isProductIndustryReady } from '@/utils/industry';
 import { batchOrigin } from '@/utils/batchOrigin';
 
 // `message` for service_type_unset / unset / unsupported is the backend's industry_type_message.
+// `flow`: 'human' | 'product'.
 const COPY = {
   service_type_unset: ({ message }) => ({
     title: 'Choose your service type',
@@ -19,14 +20,14 @@ const COPY = {
     profile: 'Open Profile',
     retry: 'Check again',
   }),
-  unset: ({ message }) => ({
+  unset: ({ message, flow }) => ({
     title: 'Add your organization’s industry',
-    body: message || 'Set your industry in Profile before creating a Human batch.',
+    body: message || `Set your industry in Profile before creating a ${flow === 'product' ? 'Product' : 'Human'} batch.`,
     profile: 'Update Profile',
     retry: 'Check again',
   }),
-  unsupported: ({ profileName, message }) => ({
-    title: profileName ? `“${profileName}” isn’t available for Human batches` : 'Update your industry',
+  unsupported: ({ profileName, message, flow }) => ({
+    title: profileName ? `“${profileName}” isn’t available for ${flow === 'product' ? 'Product' : 'Human'} batches` : 'Update your industry',
     body: message || 'Please update your industry in Profile.',
     profile: 'Update Profile',
     retry: 'Check again',
@@ -45,9 +46,9 @@ const COPY = {
 };
 
 // What a batch shows instead of the wizard while the profile industry is being resolved, or when it can't be.
-export const BatchIndustryStatus = ({ status, profileName, message, onRetry }) => {
+export const BatchIndustryStatus = ({ status, profileName, message, onRetry, flow = 'human' }) => {
   const navigate = useNavigate();
-  const copy = COPY[status]?.({ profileName, message });
+  const copy = COPY[status]?.({ profileName, message, flow });
   return (
     <AuthLayout title="Create Batch">
       {!copy ? (
@@ -104,39 +105,22 @@ export const HumanIndustryGate = () => {
   return ready && !redirecting ? <Outlet /> : <BatchIndustryStatus {...state} onRetry={check} />;
 };
 
-// Layout route around the product wizard steps: they open only with a saved Product service type.
-export const ProductServiceGate = () => {
+// Layout route around the product wizard steps. The Product industry is saved in Profile: a refresh, a
+// direct link (including the old Sector address), another account in this browser or a changed Profile
+// industry is re-resolved before a step renders. The saved industry is never asked for again here.
+export const ProductIndustryGate = () => {
   const navigate = useNavigate();
-  const { user, updateUserProfile } = useAuth();
-  const ready = user?.serviceType === 'product';
-  const [state, setState] = useState({ status: 'loading' });
-  const [redirecting, setRedirecting] = useState(false);
-  const busy = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const { user } = useAuth();
+  const { productIndustryResolution, selectedProductSector } = useApp();
+  const { resolve, ...state } = useProductBatchIndustry();
+  const ready = isProductIndustryReady({ resolution: productIndustryResolution, user, sector: selectedProductSector });
 
-  // The saved type may have changed since sign-in, so it is read again before turning anyone away.
-  const check = async () => {
-    if (busy.current) return;
-    busy.current = true;
-    setState({ status: 'loading' });
-    try {
-      const result = await resolveBatchIndustry({ readProfile: authAPI.getCurrentUser });
-      if (!mounted.current) return;
-      const { serviceType } = result.profile;
-      if (serviceType === 'human') {
-        setRedirecting(true);
-        navigate('/org/create-batch', { replace: true });
-      } else if (!serviceType) {
-        setState({ status: 'service_type_unset', message: result.message });
-      }
-      updateUserProfile(result.profile);
-    } catch (error) {
-      if (mounted.current) setState({ status: 'error', message: getApiError(error, error?.message) });
-    } finally {
-      busy.current = false;
-    }
-  };
+  // While redirecting, the old step must not render (see HumanIndustryGate).
+  const [redirecting, setRedirecting] = useState(false);
+  const check = () => resolve({
+    // A Human organization on a Product step: New Batch takes it to the Human flow.
+    onNotApplicable: () => { setRedirecting(true); navigate('/org/create-batch', { replace: true }); },
+  });
 
   useEffect(() => {
     if (!ready) check();
@@ -144,5 +128,5 @@ export const ProductServiceGate = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  return ready && !redirecting ? <Outlet /> : <BatchIndustryStatus {...state} onRetry={check} />;
+  return ready && !redirecting ? <Outlet /> : <BatchIndustryStatus {...state} flow="product" onRetry={check} />;
 };

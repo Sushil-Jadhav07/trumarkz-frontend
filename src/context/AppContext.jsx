@@ -7,7 +7,7 @@ import { isCertificateAccessPage } from '@/utils/certificateAccess';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import toast from 'react-hot-toast';
 import { resolveHumanPermission } from '@/utils/humanPhone';
-import { batchIndustryResolution } from '@/utils/industry';
+import { sectorFromIndustry, batchIndustryResolution } from '@/utils/industry';
 import { isUnsentDraft, planHumanDraft } from '@/utils/batchDraft';
 import { draftSummary, emptyUploadDraft, hasUploadData, restoreUploadDraft, revokeDraftPreviews, storedUploadDraft } from '@/utils/uploadDraft';
 
@@ -116,13 +116,53 @@ export const AppProvider = ({ children }) => {
   const [selectedProductService, setSelectedProductService] = useState(persistedState.selectedProductService ?? null);
   const [selectedProductTemplate, setSelectedProductTemplate] = useState(persistedState.selectedProductTemplate ?? 'product-classic');
   const [productBatchData, setProductBatchData] = useState(null);
+  // The template chosen on the Product / Warranty Template step ({ ownerId, id, label, name }).
+  const [productTemplateChoice, setProductTemplateChoice] = useState(persistedState.productTemplateChoice ?? null);
+
+  // Which user and Product industry the Product wizard was checked against. Kept in memory only, so a
+  // reload checks the profile again.
+  const [productIndustryResolution, setProductIndustryResolution] = useState(null);
+  const markProductIndustryUnresolved = () => setProductIndustryResolution(null);
+  // Puts the resolved Product industry (with its warranty_support) into the wizard. A new batch starts
+  // clean; otherwise a draft is kept while it still fits, and only what depends on a changed industry
+  // (or on Warranty no longer being offered) is cleared, with a notice saying why.
+  const applyProductIndustry = ({ industry, userId, profile, newBatch = false }) => {
+    const next = sectorFromIndustry(industry, userId);
+    // A sector saved before owners were recorded is compared by industry only.
+    const sameOwner = !!selectedProductSector && (!selectedProductSector.ownerId || selectedProductSector.ownerId === userId);
+    const same = sameOwner && selectedProductSector.id === next.id;
+    const warrantyOffered = next.warrantySupport === 'required' || next.warrantySupport === 'optional';
+    const hadWork = selectedProductVerifications.length > 0 || !!productBatchData;
+    let cleared = '';
+    if (newBatch) {
+      setSelectedProductVerifications([]);
+      setSelectedProductService(null);
+      setProductBatchData(null);
+      setProductTemplateChoice(null);
+    } else if (sameOwner && !same) {
+      setSelectedProductVerifications([]);
+      setProductBatchData(null);
+      if (hadWork) cleared = `Your Product industry changed from ${selectedProductSector.title} to ${next.title}, so your selected checks and unsent data were cleared.`;
+    }
+    if (!newBatch && selectedProductService?.id === 'warranty' && !warrantyOffered) {
+      setSelectedProductService(null);
+      setProductBatchData(null);
+      setProductTemplateChoice(null);
+      cleared = cleared || `Warranty isn’t available for ${next.title}, so your Warranty selection was cleared.`;
+    }
+    if (cleared) setNotice({ ownerId: userId, text: cleared });
+    setBatchEntityType('product');
+    setSelectedProductSector(next);
+    setProductIndustryResolution({ userId, industryType: profile?.industryType, batchIndustryType: profile?.batchIndustryType });
+    return { changed: !same, cleared: !!cleared };
+  };
 
   // The account the stored wizard state belongs to.
   const [accountId, setAccountId] = useState(persistedState.accountId ?? null);
   // Another account signed in in this browser: nothing of the previous account's batches carries over.
   useEffect(() => {
     if (!user?.id) return;
-    const otherProduct = !!accountId && accountId !== user.id;
+    const otherProduct = (!!accountId && accountId !== user.id) || (!!productTemplateChoice?.ownerId && productTemplateChoice.ownerId !== user.id);
     const otherHuman = (Array.isArray(selectedIndustry)
       && selectedIndustry.some((industry) => industry?.ownerId && industry.ownerId !== user.id))
       || [uploadDraft, templateChoice].some((item) => item?.ownerId && item.ownerId !== user.id);
@@ -136,6 +176,8 @@ export const AppProvider = ({ children }) => {
       setSelectedProductVerifications([]);
       setSelectedProductService(null);
       setProductBatchData(null);
+      setProductTemplateChoice(null);
+      setProductIndustryResolution(null);
     }
     if (otherHuman) {
       clearHumanDraft();
@@ -165,13 +207,14 @@ export const AppProvider = ({ children }) => {
           selectedProductTemplate,
           accountId,
           templateChoice,
+          productTemplateChoice,
           uploadDraft: storedUploadDraft(uploadDraft),
         })
       );
     } catch {
       // Ignore persistence failures.
     }
-  }, [batchEntityType, selectedIndustry, selectedVerifications, selectedPermission, humanPermissionChoice, selectedHumanTemplate, selectedProductSector, selectedProductVerifications, selectedProductService, selectedProductTemplate, accountId, templateChoice, uploadDraft]);
+  }, [batchEntityType, selectedIndustry, selectedVerifications, selectedPermission, humanPermissionChoice, selectedHumanTemplate, selectedProductSector, selectedProductVerifications, selectedProductService, selectedProductTemplate, accountId, templateChoice, productTemplateChoice, uploadDraft]);
 
   return (
     <AppContext.Provider value={{
@@ -198,6 +241,8 @@ export const AppProvider = ({ children }) => {
       selectedProductService, setSelectedProductService,
       selectedProductTemplate, setSelectedProductTemplate,
       productBatchData, setProductBatchData,
+      productTemplateChoice, setProductTemplateChoice,
+      productIndustryResolution, applyProductIndustry, markProductIndustryUnresolved,
     }}>
       {children}
     </AppContext.Provider>

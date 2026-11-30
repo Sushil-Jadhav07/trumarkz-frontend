@@ -12,8 +12,12 @@ export const industrySlug = (name = '') =>
 
 export const FALLBACK_INDUSTRIES = {
   human: named(['Healthcare', 'Transportation', 'Logistics', 'IT', 'Real Estate']),
-  // "Electronics" alone is not a valid Product industry; the backend's name is below.
-  product: named(['Electronics & Appliances', 'Beauty & Cosmetics']),
+  // The backend's documented Product industries ("Electronics" alone is not one of them).
+  product: named([
+    'Consumer Goods', 'Beauty & Cosmetics', 'Electronics & Appliances', 'EV & Automotive',
+    'Insurance Policies', 'Healthcare Products', 'Industrial Equipment', 'Agriculture Products',
+    'Luxury Products', 'Others',
+  ]),
   organization: named([
     'Technology', 'Healthcare', 'Education', 'Finance & Banking',
     'Manufacturing', 'Retail & E-commerce', 'Construction',

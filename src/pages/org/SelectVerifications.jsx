@@ -6,11 +6,11 @@ import { useApp } from '@/context/AppContext';
 import { HUMAN_VERIFICATION_STEPS, HUMAN_VERIFICATION_STEP_META, HUMAN_VERIFICATION_STEP_ROUTES } from '@/data/humanVerificationFlow';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Button } from '@/components/ui/Button';
+import { StepFooter } from '@/components/shared/StepFooter';
 import { Card } from '@/components/ui/Card';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { verificationAPI, getApiError } from '@/services/api';
-import { ArrowRight, Check, Clock, Mail, RefreshCw, Shield, Zap } from 'lucide-react';
+import { Check, Clock, Mail, RefreshCw, Shield, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 import { batchOrigin } from '@/utils/batchOrigin';
@@ -76,7 +76,7 @@ export const SelectVerifications = () => {
   };
 
   return (
-    <AuthLayout title="Select Verifications">
+    <AuthLayout title="Select Verifications" footer={<StepFooter onBack={() => navigate(batchOrigin())} onNext={handleContinue} />}>
       <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={HUMAN_VERIFICATION_STEPS}
@@ -197,20 +197,6 @@ export const SelectVerifications = () => {
             </div>
           )}
         </Card>
-
-        {/* Floating/sticky — stays visible at the bottom of the viewport
-            regardless of scroll, so selecting a card up top never forces a
-            scroll all the way down just to hit Continue. The negative
-            margins cancel AuthLayout's own page padding so the bar spans
-            the full content width instead of floating inset. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-5 flex flex-col-reverse gap-2 border-t border-gray-100 bg-white/95 px-4 py-2.5 backdrop-blur-sm sm:flex-row sm:justify-end lg:-mx-8 lg:px-8">
-          <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => navigate(batchOrigin())}>
-            Back
-          </Button>
-          <Button variant="primary" size="sm" className="w-full sm:w-auto" onClick={handleContinue} icon={ArrowRight}>
-            Continue
-          </Button>
-        </div>
       </div>
     </AuthLayout>
   );

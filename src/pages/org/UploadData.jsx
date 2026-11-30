@@ -4,9 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Button } from '@/components/ui/Button';
+import { StepFooter } from '@/components/shared/StepFooter';
 import { Modal } from '@/components/ui/Modal';
 import { StepWizard } from '@/components/ui/StepWizard';
-import { ArrowLeft, ArrowRight, Download, Eye, FileImage, Info, Pencil, Plus, RefreshCw, Upload, X, AlertTriangle, Camera, Layers, Images, FileSpreadsheet, FileText } from 'lucide-react';
+import { ArrowRight, Download,Eye, FileImage, Info, Pencil, Plus, RefreshCw, Upload, X, AlertTriangle, Camera, Layers, Images, FileSpreadsheet, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
@@ -943,6 +944,8 @@ const ExcelDrop = ({ file, onSelect }) => {
   );
 };
 
+const SpinningIcon = ({ size }) => <RefreshCw size={size} className="animate-spin" />;
+
 // Step 4: the batch name and its records, from a spreadsheet or from document images.
 export const UploadData = () => {
   const navigate  = useNavigate();
@@ -1262,17 +1265,23 @@ export const UploadData = () => {
   const reviewedCount = prepared?.ocrDraft?.records.length || 0;
 
   return (
-    <AuthLayout title="Create batch">
-      <div className="mx-auto w-full max-w-[1120px]">
+    <AuthLayout title="Create batch" footer={created ? null : (
+      <StepFooter
+        onBack={() => navigate('/org/template')} backDisabled={uploading}
+        onNext={handleContinue} nextDisabled={uploading || !!blocker} hint={blocker}
+        nextIcon={uploading ? SpinningIcon : ArrowRight} nextLabel={uploading ? 'Uploading & scanning…' : 'Continue'}
+      />
+    )}>
+      <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={HUMAN_VERIFICATION_STEPS}
           currentStep={HUMAN_VERIFICATION_STEP_META.data.currentStep}
           stepRoutes={HUMAN_VERIFICATION_STEP_ROUTES}
           variant="numbered"
         />
-        <p className="font-inter text-xs uppercase tracking-wide text-slate-500">{HUMAN_VERIFICATION_STEP_META.data.label}</p>
-        <h1 className="mt-1 font-sora text-2xl font-bold text-brand-dark">Upload verification data</h1>
-        <p className="mt-1 font-inter text-sm text-slate-500">Name your batch and choose an upload method.</p>
+        <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 font-inter text-xs font-medium text-brand-blue">{HUMAN_VERIFICATION_STEP_META.data.label}</span>
+        <h1 className="mt-1 font-sora text-[22px] font-bold leading-7 text-brand-dark">Upload verification data</h1>
+        <p className="font-inter text-[13px] text-slate-500">Name your batch and choose an upload method.</p>
 
         {created ? <CreatedBatchLock batchName={created.batchName} /> : (
           <>
@@ -1430,16 +1439,6 @@ export const UploadData = () => {
             </div>
 
             <p className="mt-3 flex items-center gap-2 rounded-xl bg-slate-200/60 px-4 py-2.5 font-inter text-xs text-slate-600"><Info size={15} className="shrink-0 text-brand-blue" /> Review your records before continuing.</p>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
-              <Button variant="outline" disabled={uploading} onClick={() => navigate('/org/template')}><ArrowLeft size={16} /> Back to Template</Button>
-              <div className="flex flex-wrap items-center gap-3">
-                {blocker && <span className="font-inter text-[13px] text-slate-500">{blocker}</span>}
-                <Button onClick={handleContinue} disabled={uploading || !!blocker}>
-                  {uploading ? <><RefreshCw size={16} className="animate-spin" /> Uploading &amp; scanning…</> : <>Continue to Costing <ArrowRight size={16} /></>}
-                </Button>
-              </div>
-            </div>
           </>
         )}
       </div>

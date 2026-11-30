@@ -2,11 +2,12 @@ import { LoadingSkeleton } from '@/components/shared/LoadingSkeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckSquare, ReceiptText, RefreshCw } from 'lucide-react';
+import { CheckSquare, ReceiptText, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/Button';
+import { StepFooter } from '@/components/shared/StepFooter';
 import { Card } from '@/components/ui/Card';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { useApp } from '@/context/AppContext';
@@ -231,13 +232,12 @@ export const CostBreakdown = () => {
   };
 
   if (batchData?.uploadResponse) return (
-    <AuthLayout title="Batch Created">
+    <AuthLayout title="Batch Created" footer={<StepFooter onNext={() => navigate('/org/batch-status')} nextLabel="View Batch Status" />}>
       <Card className="space-y-4 p-5">
         <PageHeader title="Batch upload complete" subtitle={`${batchData.uploadResponse.total_uploaded ?? 0} users saved. Values below are confirmed by the server.`} />
         <BulkHumanResolvedUsers users={batchData.uploadResponse.successful_users || []} />
         {(batchData.uploadResponse.skipped_users || []).map((row, index) => <p key={`skip-${index}`} className="text-sm text-amber-700">{uploadErrorText(row).replace(/phone_number/g, 'Phone Number')}</p>)}
         {(batchData.uploadResponse.errors || []).map((row, index) => <p key={`error-${index}`} className="text-sm text-red-600">{uploadErrorText(row).replace(/phone_number/g, 'Phone Number')}</p>)}
-        <Button onClick={() => navigate('/org/batch-status')} icon={ArrowRight}>View Batch Status</Button>
       </Card>
     </AuthLayout>
   );
@@ -245,8 +245,15 @@ export const CostBreakdown = () => {
   if (!readyOnArrival) return <AuthLayout title="Costing" />;
 
   return (
-    <AuthLayout title="Costing">
-      <div className="mx-auto w-full max-w-[1380px]">
+    <AuthLayout title="Costing" footer={(
+      <StepFooter
+        onBack={() => navigate('/org/data')} backDisabled={submitting}
+        onNext={handleContinue}
+        nextDisabled={!agreed || typesLoading || selectedChecks.length === 0 || recordCount <= 0 || submitting}
+        nextLabel={submitting ? 'Saving Batch...' : batchData?.ocrSubmission?.response ? 'Retry Submission' : 'Create Batch'}
+      />
+    )}>
+      <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={HUMAN_VERIFICATION_STEPS}
           currentStep={HUMAN_VERIFICATION_STEP_META.cost.currentStep}
@@ -338,19 +345,9 @@ export const CostBreakdown = () => {
               {phoneError && <p role="alert" className="mb-3 text-sm text-red-600">{phoneError}</p>}
               <BatchGuardNotices guard={guard} onRetry={handleContinue} busy={submitting} createdAlready={partlyCreated} />
               {batchData?.ocrDraft && !batchData?.ocrSubmission?.response && <Button
-                variant="outline" className="mb-3 w-full" disabled={submitting}
+                variant="outline" className="w-full" disabled={submitting}
                 onClick={() => navigate('/org/data')}
               >Edit documents &amp; assignments</Button>}
-              <Button
-                variant="primary"
-                size="lg"
-                className="w-full"
-                onClick={handleContinue}
-                icon={ArrowRight}
-                disabled={!agreed || typesLoading || selectedChecks.length === 0 || recordCount <= 0 || submitting}
-              >
-                {submitting ? 'Saving Batch...' : batchData?.ocrSubmission?.response ? 'Retry Submission' : 'Create Batch'}
-              </Button>
             </div>
           </Card>
         </div>

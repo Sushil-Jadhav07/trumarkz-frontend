@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '@/context/AppContext';
 import {
   PRODUCT_VERIFICATION_STEPS,
@@ -10,9 +10,11 @@ import {
 } from '@/data/productVerificationFlow';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { Button } from '@/components/ui/Button';
+import { StepFooter } from '@/components/shared/StepFooter';
+import { DraftNotice } from '@/components/shared/DraftNotice';
+import { batchOrigin } from '@/utils/batchOrigin';
 import { StepWizard } from '@/components/ui/StepWizard';
-import { BadgeCheck, Award, ArrowRight } from 'lucide-react';
+import { BadgeCheck, Award } from 'lucide-react';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -25,11 +27,12 @@ export const SelectProductService = () => {
     selectedProductService,
     setSelectedProductService,
     setProductBatchData,
+    setProductTemplateChoice,
   } = useApp();
 
   useEffect(() => {
     if (!selectedProductSector) {
-      navigate('/org/product/sector', { replace: true });
+      navigate('/org/create-batch', { replace: true });
     }
   }, [selectedProductSector, navigate]);
 
@@ -44,6 +47,7 @@ export const SelectProductService = () => {
   const handleSelect = (service) => {
     setSelectedProductService(service);
     setProductBatchData(null);
+    setProductTemplateChoice(null);
   };
 
   const handleContinue = () => {
@@ -60,18 +64,27 @@ export const SelectProductService = () => {
   };
 
   return (
-    <AuthLayout title="Product Service">
+    <AuthLayout title="Product Service" footer={<StepFooter onBack={() => navigate(batchOrigin())} onNext={handleContinue} nextDisabled={!selectedProductService} />}>
       <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={PRODUCT_VERIFICATION_STEPS}
           currentStep={PRODUCT_VERIFICATION_STEP_META.service.currentStep}
           stepRoutes={PRODUCT_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
 
         <PageHeader
           title="Product Service"
           subtitle="Choose the product certification type for this batch."
         />
+
+        <DraftNotice className="mb-3" />
+        {selectedProductSector && (
+          <p className="mb-3 font-inter text-[13px] text-slate-500">
+            Industry: <span className="font-semibold text-brand-dark">{selectedProductSector.title}</span>
+            {' · '}<Link to="/account/profile" className="font-semibold text-brand-blue hover:underline">Change in Profile</Link>
+          </p>
+        )}
 
         <div className="grid gap-4 md:grid-cols-2">
           {availableServices.map((service, index) => {
@@ -134,18 +147,6 @@ export const SelectProductService = () => {
             <span className="font-semibold">{selectedProductSector?.title}</span> industry type.
           </p>
         )}
-
-        <div className="mt-8 flex justify-end">
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={handleContinue}
-            icon={ArrowRight}
-            disabled={!selectedProductService}
-          >
-            Continue
-          </Button>
-        </div>
       </div>
     </AuthLayout>
   );

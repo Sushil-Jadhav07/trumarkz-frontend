@@ -14,14 +14,15 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { verificationAPI, getApiError } from '@/services/api';
-import { ArrowRight, Check, Clock, Mail, RefreshCw, Shield, Zap } from 'lucide-react';
+import { StepFooter } from '@/components/shared/StepFooter';
+import { DraftNotice } from '@/components/shared/DraftNotice';
+import { Check, Clock, Mail, RefreshCw, Shield, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
 export const SelectProductVerifications = () => {
   const navigate = useNavigate();
   const {
-    batchEntityType,
     selectedProductSector,
     selectedProductVerifications,
     setSelectedProductVerifications,
@@ -31,19 +32,15 @@ export const SelectProductVerifications = () => {
   const [loading, setLoading] = useState(true);
 
   // Build stable string key from sector name — same pattern as human SelectVerifications
-  const sectorKey = [
-    selectedProductSector?.categoryName,
-    selectedProductSector?.title,
-  ]
-    .filter(Boolean)
-    .join(',');
+  // One name: the saved Product industry (categoryName and title are the same value).
+  const sectorKey = [...new Set([selectedProductSector?.categoryName, selectedProductSector?.title].filter(Boolean))].join(',');
 
   const fetchTypes = useCallback(async () => {
     setLoading(true);
     try {
       const names = sectorKey ? sectorKey.split(',').filter(Boolean) : [];
       const { data } = await verificationAPI.getVerificationTypes({
-        category: batchEntityType || 'product',
+        category: 'product',
         industry_type: names.length > 0 ? names : undefined,
       });
       const list = Array.isArray(data)
@@ -56,11 +53,11 @@ export const SelectProductVerifications = () => {
     } finally {
       setLoading(false);
     }
-  }, [batchEntityType, sectorKey]);
+  }, [sectorKey]);
 
   useEffect(() => {
     if (!selectedProductSector) {
-      navigate('/org/product/sector', { replace: true });
+      navigate('/org/create-batch', { replace: true });
       return;
     }
     fetchTypes();
@@ -80,18 +77,21 @@ export const SelectProductVerifications = () => {
   };
 
   return (
-    <AuthLayout title="Select Verifications">
+    <AuthLayout title="Select Verifications" footer={<StepFooter onBack={() => navigate('/org/product/service')} onNext={handleContinue} nextDisabled={selectedProductVerifications.length === 0} />}>
       <div className="w-full mx-auto lg:max-w-none">
         <StepWizard
           steps={PRODUCT_VERIFICATION_STEPS}
           currentStep={PRODUCT_VERIFICATION_STEP_META.verifications.currentStep}
           stepRoutes={PRODUCT_VERIFICATION_STEP_ROUTES}
+          variant="numbered"
         />
 
         <PageHeader
           title="Select Verifications"
           subtitle={`${selectedProductVerifications.length} selected`}
         />
+
+        <DraftNotice className="mb-3" />
 
         <Card className="overflow-hidden border border-blue-100 p-3 shadow-[0_18px_48px_-40px_rgba(37,99,235,0.35)] sm:p-4">
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -117,10 +117,10 @@ export const SelectProductVerifications = () => {
             <div className="flex flex-col items-center justify-center py-16 gap-2">
               <Shield size={32} className="text-gray-200" />
               <p className="text-sm font-medium text-gray-400 font-inter">
-                No verification types found for the selected sector
+                No verification types found for your Product industry
               </p>
-              <Button variant="ghost" size="sm" onClick={() => navigate('/org/product/sector')}>
-                Change Sector
+              <Button variant="ghost" size="sm" onClick={() => navigate('/account/profile')}>
+                Update industry in Profile
               </Button>
             </div>
           ) : (
@@ -196,21 +196,6 @@ export const SelectProductVerifications = () => {
             </div>
           )}
         </Card>
-
-        {/* Floating/sticky — same treatment as the Human Select Verifications
-            page, so selecting a card up top never forces a scroll down just
-            to hit Continue. */}
-        <div className="sticky bottom-0 z-10 -mx-4 mt-5 flex justify-end border-t border-gray-100 bg-white/95 px-4 py-2.5 backdrop-blur-sm lg:-mx-8 lg:px-8">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleContinue}
-            icon={ArrowRight}
-            disabled={selectedProductVerifications.length === 0}
-          >
-            Continue
-          </Button>
-        </div>
       </div>
     </AuthLayout>
   );

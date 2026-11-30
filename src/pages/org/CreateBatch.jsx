@@ -16,6 +16,7 @@ import { Dropdown } from '@/components/ui/Dropdown';
 import { StepWizard } from '@/components/ui/StepWizard';
 import { verificationAPI, getApiError, triggerBlobDownload } from '@/services/api';
 import { useHumanBatchIndustry } from '@/hooks/useHumanBatchIndustry';
+import { useProductBatchIndustry } from '@/hooks/useProductBatchIndustry';
 import { BatchIndustryStatus } from '@/components/shared/BatchIndustryStatus';
 import { UnsentDraftPrompt } from '@/components/shared/UnsentDraftPrompt';
 import { verificationTypes } from '@/data/mockData';
@@ -1156,13 +1157,13 @@ export const CreateBatch = () => {
     },
   });
 
-  const startProductFlow = () => {
-    setSelectedProductSector(null);
-    setSelectedProductVerifications([]);
-    setSelectedProductService(null);
-    setProductBatchData(null);
-    navigate('/org/product/sector');
-  };
+  // The Product industry is saved in Profile: the backend resolves it, and the flow opens at Service.
+  const productIndustry = useProductBatchIndustry();
+  const startProductFlow = () => productIndustry.resolve({
+    newBatch: true,
+    onResolved: () => navigate('/org/product/service', { replace: true }),
+    onNotApplicable: () => startNewBatch(),
+  });
 
   // Landing here fresh (not mid-wizard) with a known org service type —
   // start right away instead of showing the Human/Product picker.
@@ -1221,6 +1222,9 @@ export const CreateBatch = () => {
   }
 
   if (!batchType) {
+    if (productIndustry.status !== 'idle') {
+      return <BatchIndustryStatus {...productIndustry} flow="product" onRetry={startProductFlow} />;
+    }
     if (batchIndustry.status !== 'idle') {
       return <BatchIndustryStatus {...batchIndustry} onRetry={startNewBatch} />;
     }

@@ -9,7 +9,7 @@ still has to be compared with this note.
 | `service_type` | Profile industry list | New Batch and wizard steps |
 |---|---|---|
 | `human` | Active **Human** list | Human flow with `batch_industry_type` |
-| `product` | **Organization** list; `Technology` stays `Technology` | Product flow, **Product** list |
+| `product` | Active **Product** list (the list Product and Warranty batches use) | Product flow, starting at **Service**; the saved Product industry is reused, never asked again |
 | empty | None: choose and save Human or Product first | Both cards, and every Human or Product step, ask for it in Profile. Existing batches stay open |
 
 - These apply to Profile, onboarding and SuperAdmin create and edit.
@@ -26,11 +26,31 @@ still has to be compared with this note.
 | `supported`, `mapped` | Uses `batch_industry_type` for the check list and uploads |
 | `unsupported`, `unset` | Shows `industry_type_message` with a Profile link |
 | `service_type_unset` | Shows the message and a Profile link; no flow starts |
-| `not_applicable` | Normal for Product: goes to the Product flow |
+| `not_applicable` | Human flow only: a Product organization goes to the Product flow. The Product flow needs `batch_industry_type` (see below) |
 | All three `null`, Human organization | Retryable configuration error; no request to change the industry |
 
 The saved `service_type` is checked as well: empty is treated as `service_type_unset`, `product` as
 `not_applicable`. The web app has no Technology → IT mapping.
+
+## Product organizations
+
+- The Product industry is chosen **once in Profile** (or onboarding, or SuperAdmin) from the active Product list.
+  A saved value that is not on that list (for example `Healthcare`) is kept and never rewritten; the
+  organization is asked to update it, and unrelated Profile edits still save.
+- New Batch reads `/auth/me` fresh and uses **`batch_industry_type`** (status `supported` or `mapped`). The web
+  app looks that name up in the active Product list (`GET /verification/industry-types?entity_type=product`)
+  for its `warranty_support`, fills the wizard and opens **Service**. It never maps or guesses
+  (`Healthcare` is not turned into `Healthcare Products`).
+- There is no Sector step: Service → Verifications → Template → Data → Costing → Batch (Warranty: Service →
+  Template → Data → Costing → Batch). `/org/product/sector` resolves the saved industry and redirects to
+  Service; the picker is never shown.
+- `unset`, `unsupported`, `service_type_unset`: the backend message and a Profile link. A failed profile or list
+  request, or `batch_industry_type` missing for a Product organization (a backend that does not return it yet):
+  a Retry, never a guess.
+- Checks, Excel and document uploads and Warranty use that one industry (`industry_type` on the upload,
+  `industry_type` list on the checks request, `warranty_support` for Warranty).
+- A draft is kept while it still fits. If the industry changes, the selected checks and the prepared data are
+  cleared; if Warranty is no longer offered, the Warranty selection is cleared. The user is told why.
 
 ## Re-check before submission
 
@@ -42,7 +62,7 @@ warranty upload.
 
 | Result of the check | Behaviour |
 |---|---|
-| Same account, service type and batch industry (including `Technology` now saved as `IT`) | Sent |
+| Same account, service type and batch industry (including `Technology` now saved as `IT`; for Product, the same `batch_industry_type`) | Sent |
 | Account, service type or `batch_industry_type` differs, or the industry became unusable | Not sent; explained; Continue opens the right step |
 | The check fails, or the three fields are `null` for a Human organization | Not sent; Retry |
 
@@ -81,14 +101,14 @@ Confirm each save or submission by reading the record back.
 | 2 | Refresh; log out and in | Same saved values and status |
 | 3 | Saved `Technology` (Human) | Batch allowed with `IT` |
 | 4 | Saved `Logistics & Transportation`, `Education` | Message shown; blocked; value unchanged |
-| 5 | No service type: New Batch both cards, Product step address, existing batches | Prompted; batches open |
+| 5 | No service type: New Batch both cards, Product step address, old `/org/product/sector` link, existing batches | Prompted; batches open |
 | 6 | No service type: Profile saves the type, then the industry | Read back as chosen |
 | 7 | Excel upload; document upload (Single and Bulk tabs, with a photo) | Accepted; read back with the same industry, records and photos |
 | 8 | Change industry in a second window, then submit | Nothing created; explained |
 | 9 | Sign in as another account in a second window, then submit | Nothing created for either account |
 | 10 | Human and Product onboarding, with and without a saved type | Read back as chosen |
 | 11 | Human and Product Profile saves, including an unrelated field | Saved; industry unchanged unless picked |
-| 12 | Product saves `Technology` | Read back as `Technology` |
+| 12 | Product saves a Product industry; a legacy value such as `Healthcare` keeps its value and shows the Profile message | Read back as chosen; legacy value not overwritten |
 | 13 | SuperAdmin create and edit, all three service type cases | Same rules; saved values kept |
 | 14 | Product batch; Warranty reservation and upload | Created, listed, details and documents read back |
 | 15 | Existing batches, including legacy industries | List and detail unchanged |
