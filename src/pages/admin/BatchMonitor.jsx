@@ -47,6 +47,8 @@ const GmailIcon = ({ className }) => (
 );
 
 const MANUAL_UPLOAD_LINK_PLACEHOLDER = '__TRUMARKZ_UPLOAD_LINK__';
+// The site this build is for, so emails written from staging never link to production.
+const SITE_URL = (import.meta.env.VITE_FRONTEND_URL || 'https://trumarkz.asynk.in').replace(/\/+$/, '');
 
 const buildHtmlBody = (name, uploadUrl) => `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -55,7 +57,7 @@ const buildHtmlBody = (name, uploadUrl) => `<!DOCTYPE html>
 <tr><td align="center">
 <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.09);">
   <tr><td style="background:#1e3a8a;padding:28px 40px;text-align:center;">
-    <img src="https://trumarkz.asynk.in/assets/Logo/logo%20white.png" alt="TruMarkZ" height="38" style="display:block;margin:0 auto;" />
+    <img src="${SITE_URL}/assets/Logo/logo%20white.png" alt="TruMarkZ" height="38" style="display:block;margin:0 auto;" />
   </td></tr>
   <tr><td style="height:4px;background:#3b82f6;"></td></tr>
   <tr><td style="padding:36px 40px 28px;">
@@ -80,7 +82,7 @@ const buildHtmlBody = (name, uploadUrl) => `<!DOCTYPE html>
   </td></tr>
   <tr><td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:20px 40px;text-align:center;">
     <p style="margin:0 0 2px;font-size:12px;font-weight:700;color:#1e293b;">TruMarkZ</p>
-    <p style="margin:0;font-size:11px;color:#94a3b8;">Automated Compliance Verification Platform &nbsp;&middot;&nbsp; <a href="https://trumarkz.asynk.in" style="color:#3b82f6;text-decoration:none;">trumarkz.asynk.in</a></p>
+    <p style="margin:0;font-size:11px;color:#94a3b8;">Automated Compliance Verification Platform &nbsp;&middot;&nbsp; <a href="${SITE_URL}" style="color:#3b82f6;text-decoration:none;">${SITE_URL.replace(/^https?:\/\//, '')}</a></p>
   </td></tr>
 </table>
 </td></tr>

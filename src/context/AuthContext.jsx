@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { authAPI, tokenHelpers } from '@/services/api';
 import { normalizeDhiwayDetails } from '@/utils/dhiway';
 import { industryProfileFields } from '@/utils/industry';
+import { leadsToProduction } from '@/utils/stagingEnv';
 import { pushNotifications } from '@/services/pushNotifications';
 
 const AuthContext = createContext(null);
@@ -250,6 +251,9 @@ export const AuthProvider = ({ children }) => {
       const { data } = await authAPI.getGoogleAuthUrl(userType);
       const authUrl = typeof data === 'string' ? data : data.auth_url || data.url;
       if (!authUrl) return { success: false, error: 'Google auth URL response did not include a redirect URL.' };
+      if (import.meta.env.MODE === 'staging' && leadsToProduction(authUrl)) {
+        return { success: false, error: 'Google sign-in is set up to return to production. Sign in with email on staging.' };
+      }
       return { success: true, authUrl };
     } catch (err) {
       return { success: false, error: getErrorMessage(err, 'Failed to get Google auth URL.') };

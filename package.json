@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "dev:staging": "vite --mode staging --port 5173 --strictPort",
+    "build:staging": "vite build --mode staging --outDir dist-staging",
+    "preview:staging": "vite preview --mode staging --outDir dist-staging --port 5173 --strictPort",
     "preview": "vite preview"
   },
   "dependencies": {
