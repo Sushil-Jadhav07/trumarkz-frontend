@@ -84,7 +84,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
         setConfigs(list);
         onConfigsChange?.(list.filter((c) => c.is_active !== false), list);
       })
-      .catch((err) => toast.error(getApiError(err, 'Failed to load templates')))
+      .catch((err) => toast.error(getApiError(err, columns ? 'Failed to load templates' : 'Failed to load the space and schema configuration')))
       .finally(() => setLoading(false));
   };
 
@@ -438,9 +438,9 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       )}
       {!columns && <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-medium text-brand-dark font-inter">Templates</p>
+          <p className="text-sm font-medium text-brand-dark font-inter">Space and Schema Configuration</p>
           <p className="mt-0.5 text-xs text-gray-400 font-inter">
-            Use the organization's own Dhiway template(s) and field names instead of the default layout. Optional — leave empty to keep using the default layout.
+            Use the organization's own Dhiway space and schema, and its field names, instead of the default layout. Optional — leave empty to keep using the default layout.
           </p>
         </div>
         <button
@@ -490,7 +490,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       {unregistered.length > 0 && (
         <div className="mb-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3">
           <p className="text-xs font-semibold text-amber-800 font-inter">Dhiway Spaces not registered here yet</p>
-          <p className="mt-0.5 text-[11px] text-amber-700 font-inter">These spaces are on the profile but have no template. Registering one reuses its existing Space ID and Schema ID — nothing is created on Dhiway.</p>
+          <p className="mt-0.5 text-[11px] text-amber-700 font-inter">{columns ? 'These spaces are on the profile but have no template.' : 'These spaces are on the profile but are not registered here.'} Registering one reuses its existing Space ID and Schema ID — nothing is created on Dhiway.</p>
           <ul className="mt-2 space-y-1.5">
             {unregistered.map((row) => (
               <li key={`${row.space_type}-${row.space_id}-${row.schema_id}`} className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-inter">
@@ -539,7 +539,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
               {(columns || !isCollapsed) && (
                 <div className="divide-y divide-gray-100 bg-white">
                   {list.length === 0 ? (
-                    columns ? null : <p className="px-3.5 py-3 text-xs text-gray-400 font-inter">No {spaceLabel.toLowerCase()} template configured — using the default layout.</p>
+                    columns ? null : <p className="px-3.5 py-3 text-xs text-gray-400 font-inter">No {spaceLabel.toLowerCase()} space and schema configured — using the default layout.</p>
                   ) : (
                     list.map((config) => {
                       const locked = !canManage(config);
@@ -696,7 +696,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                       onClick={() => openCreate(spaceType)}
                       className="flex items-center gap-1.5 text-xs font-semibold font-inter text-brand-blue hover:underline"
                     >
-                      <Plus size={13} /> {columns ? `Register ${spaceLabel.replace('Legacy / ', '').toLowerCase()} template` : `Register a ${spaceLabel.toLowerCase()} template`}
+                      <Plus size={13} /> {columns ? `Register ${spaceLabel.replace('Legacy / ', '').toLowerCase()} template` : `Register a ${spaceLabel.toLowerCase()} configuration`}
                     </button>
                   </div>
                 </div>
@@ -710,7 +710,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       <Modal
         isOpen={formOpen}
         onClose={() => !submitting && setFormOpen(false)}
-        title={editingConfig ? `Edit "${editingConfig.label}" (new version)` : 'Register Template'}
+        title={editingConfig ? `Edit "${editingConfig.label}" (new version)` : (columns ? 'Register Template' : 'Register Space and Schema Configuration')}
         description={editingConfig
           ? 'Saving creates a new version; the previous active version is replaced. The Space ID and Schema ID stay as registered on Dhiway.'
           : 'The Schema ID and Space ID must already exist on Dhiway — this only registers them here. It never creates a Dhiway Space or changes existing Dhiway IDs.'}
@@ -757,7 +757,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
 
           <Input
             label="Label"
-            placeholder="e.g. Acme Corp Default Human Template"
+            placeholder={columns ? 'e.g. Acme Corp Default Human Template' : 'e.g. Acme Corp Default Human Configuration'}
             value={form.label}
             error={labelError}
             onChange={(e) => { setLabelServerError(''); updateForm({ label: e.target.value }); }}
@@ -1030,7 +1030,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
           </details>
 
           <p className="text-[11px] text-gray-500 font-inter">
-            The default {form.space_type} template is chosen in Dhiway Spaces, not here.
+            {columns ? `The default ${form.space_type} template is chosen in Dhiway Spaces, not here.` : 'The default configuration is set with “Set as default” on its card, not here.'}
             {editingConfig?.is_default ? ' This configuration is currently the default.' : ''}
           </p>
           </div>

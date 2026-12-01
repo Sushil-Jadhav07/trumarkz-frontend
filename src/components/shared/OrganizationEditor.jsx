@@ -83,9 +83,9 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
       }
       savedDhiwayRef.current = authoritative || rows;
       setForm((f) => ({ ...f, dhiways_details: applyDefaultsFrom(mergeSchemaConfigSpaces(f.dhiways_details, configs, history).rows, authoritative || rows) }));
-      toast.success('Dhiway Spaces updated from Templates');
+      toast.success('Dhiway Spaces updated from Space and Schema Configuration');
     } catch (err) {
-      toast.error(getApiError(err, 'Could not add the template’s space to Dhiway Spaces'));
+      toast.error(getApiError(err, 'Could not add the configuration’s space to Dhiway Spaces'));
     } finally {
       syncingRef.current = false;
     }

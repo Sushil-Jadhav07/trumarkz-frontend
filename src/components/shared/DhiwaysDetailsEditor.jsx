@@ -159,7 +159,7 @@ export const DhiwaysDetailsEditor = ({ value = [], onChange, disabled, onSetDefa
           <Link2 size={14} className="shrink-0 text-brand-blue" aria-hidden="true" />
           <div className="min-w-0 flex-1 basis-48">
             <p className="truncate text-sm font-semibold text-brand-dark font-inter">{config.label}</p>
-            <p className="text-[11px] text-gray-500 font-inter">Linked to template · Space ID and Schema ID are in the template’s details</p>
+            <p className="text-[11px] text-gray-500 font-inter">Linked to Space and Schema Configuration · IDs are under Show details there</p>
           </div>
           <div className="shrink-0">
             <span className="mr-1.5 text-[11px] text-gray-500 font-inter">Used for</span>
@@ -183,11 +183,11 @@ export const DhiwaysDetailsEditor = ({ value = [], onChange, disabled, onSetDefa
         {manualOpen && (
           <div className="space-y-3 border-t border-gray-100 px-3 py-3">
             <p className="text-[11px] text-gray-500 font-inter">
-              Only for a Dhiway space that is not registered as a template. A template’s Space ID and Schema ID are entered once, in Register Template or Edit Template.
+              Only for a Dhiway space that is not registered in Space and Schema Configuration above. Its Space ID and Schema ID are entered once, when you register or edit it there.
             </p>
             {manual.length === 0 && (
               <p className="rounded-lg bg-gray-50 px-3 py-2.5 text-xs text-gray-500 font-inter">
-                No manual configurations. Templates you register below are added to this list automatically.
+                No manual configurations. What you register in Space and Schema Configuration above is added automatically.
               </p>
             )}
             {manual.map(({ row, i }) => manualRow(row, i))}
