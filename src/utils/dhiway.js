@@ -95,6 +95,9 @@ export const applyDefaultsFrom = (rows = [], authoritative = []) => {
 // A manual row with nothing typed in it.
 export const isEmptyDhiwayRow = (row = {}) => !String(row.space_id || '').trim() && !String(row.schema_id || '').trim();
 
+// The Dhiway Spaces row that carries a template's Space ID and Schema ID (the reverse of findLinkedConfig).
+export const findRowForConfig = (config = {}, rows = []) => (Array.isArray(rows) ? rows : []).find((r) => r && findLinkedConfig(r, [config])) || null;
+
 // The active template (schema configuration) a Dhiway Spaces row is the same as: same space_id,
 // schema_id and space type. Rows without one were entered by hand.
 export const findLinkedConfig = (row = {}, configs = []) => (Array.isArray(configs) ? configs : []).find((c) => c

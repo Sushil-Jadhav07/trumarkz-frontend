@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, RotateCcw, RefreshCw, Lock, Pencil, EyeOff, ChevronDown, ChevronUp, Braces, Layers, Package, ShieldCheck, User, Upload, X } from 'lucide-react';
+import { Plus, Trash2, RotateCcw, RefreshCw, Lock, Pencil, EyeOff, ChevronDown, ChevronUp, Braces, Layers, Package, ShieldCheck, User, Upload, X, Star } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
@@ -9,6 +9,7 @@ import { adminAPI, getApiError } from '@/services/api';
 import { SchemaConfigImagePicker, SchemaConfigThumb } from '@/components/shared/SchemaConfigImage';
 import { SchemaDerivedInfo, SchemaWarningsList } from '@/components/shared/SchemaConfigInsights';
 import { dhiwaySchemaForPayload, outputMapSource, parseDhiwaySchemaText } from '@/utils/partialSdc';
+import { findRowForConfig } from '@/utils/dhiway';
 import {
   SCHEMA_SPACE_TYPE_OPTIONS, SCHEMA_SEMANTIC_FIELDS,
   emptySchemaConfigForm, configToForm, configSampleText, omitUnchangedAdvanced, findRegisteredConfig, unregisteredDhiwaySpaces,
@@ -34,7 +35,10 @@ import {
 // and one card per schema type side by side. The default is the stacked accordion used by SuperAdmin.
 const TYPE_ICONS = { human: User, product: Package, warranty: ShieldCheck, '': User };
 
-export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onConfigsChange, layout = 'accordion', dhiwaySpaces = [] }) => {
+// `onSetDefault(row)` (optional): the host's set-default request for a Dhiway Spaces row; it resolves only once the
+// server has confirmed it. With it, each template card shows whether its configuration is THE default of the
+// organization (one for all types) and offers "Set as default"; without it the card is read-only as before.
+export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onConfigsChange, layout = 'accordion', dhiwaySpaces = [], onSetDefault }) => {
   const columns = layout === 'columns';
   const [configs, setConfigs] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -62,6 +66,12 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
   const resetJson = (text = '') => { setJsonText(text); setJsonErrors([]); setLabelServerError(''); };
 
   const [actingId, setActingId] = useState(null); // config id currently being deactivated
+  const [defaultingId, setDefaultingId] = useState(null); // config id whose default is being set
+  const makeDefault = async (config, row) => {
+    if (defaultingId) return;
+    setDefaultingId(config.id);
+    try { await onSetDefault(row); } catch { /* the host has shown the error; nothing changed */ } finally { setDefaultingId(null); }
+  };
 
   // Inactive history is always loaded (active_only=false) so version chains can be read; what is shown is
   // filtered below. Only active rows are reported to the host page.
@@ -533,6 +543,8 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                   ) : (
                     list.map((config) => {
                       const locked = !canManage(config);
+                      const defaultRow = onSetDefault && config.is_active !== false ? findRowForConfig(config, dhiwaySpaces) : null;
+                      const isDefault = onSetDefault ? !!defaultRow?.default : !!config.is_default;
                       return (
                         <div key={config.id} className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
                           <SchemaConfigThumb orgId={orgId} config={config} />
@@ -540,7 +552,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate text-sm font-semibold text-brand-dark font-inter">{config.label}</span>
                               <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500">v{config.version}</span>
-                              {config.is_default && <span title="Read-only: the default is chosen in Dhiway Spaces"><Badge status="info">Default</Badge></span>}
+                              {isDefault && <span title={onSetDefault ? 'The default configuration of this organization' : 'Read-only: the default is chosen in Dhiway Spaces'}><Badge status="info">Default</Badge></span>}
                               {config.sample_record_stored === true && <span className="shrink-0 rounded-full bg-green-50 px-1.5 py-0.5 text-[10px] font-semibold text-green-700">Sample saved</span>}
                               {config.sample_record_stored === false && <span title="The original sample JSON was not stored — paste it again when editing" className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">Sample missing</span>}
                               {config.is_active !== false && <span className="shrink-0 rounded-full bg-green-50 px-1.5 py-0.5 text-[10px] font-semibold text-green-700">Active</span>}
@@ -569,6 +581,16 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                             </p>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
+                            {defaultRow && !defaultRow.default && (
+                              <button
+                                type="button" disabled={defaultingId !== null}
+                                onClick={() => makeDefault(config, defaultRow)}
+                                title="Make this the default configuration of the organization"
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs font-semibold text-gray-600 font-inter hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50"
+                              >
+                                {defaultingId === config.id ? <RefreshCw size={13} className="animate-spin" /> : <Star size={13} />} Set as default
+                              </button>
+                            )}
                             {config.is_active !== false ? (
                               <button
                                 type="button" disabled={locked}

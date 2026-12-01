@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDefaultsFrom, batchSdcSpaceId, findLinkedConfig, isEmptyDhiwayRow, normalizeDhiwayDetails, resolveDhiwaySpaceId, mergeSchemaConfigSpaces, setDefaultRow } from './dhiway.js';
+import { applyDefaultsFrom, batchSdcSpaceId, findLinkedConfig, findRowForConfig, isEmptyDhiwayRow, normalizeDhiwayDetails, resolveDhiwaySpaceId, mergeSchemaConfigSpaces, setDefaultRow } from './dhiway.js';
 
 const cfg = (extra) => ({ is_active: true, is_default: false, space_type: 'human', space_id: 'sp-1', schema_id: 'sc-1', ...extra });
 
@@ -122,4 +122,14 @@ test('a template edited into new Space / Schema IDs takes its row along, keeping
   assert.equal(mergeSchemaConfigSpaces(both, [v2], [v1, v2]).rows.length, 3);
   const same = cfg({ id: 'v2b', previous_version_id: 'v1', space_id: 'sp-1', schema_id: 'sc-1' });
   assert.equal(mergeSchemaConfigSpaces(rows, [same], [v1, same]).changed, false);
+});
+
+test('a template finds the Dhiway row that carries its IDs, and only that one', () => {
+  const rows = [{ space_id: 'sp-1', schema_id: 'sc-1', space_type: 'human', default: true }, { space_id: 'sp-1', schema_id: 'sc-1', space_type: 'product', default: false }];
+  assert.equal(findRowForConfig(cfg(), rows), rows[0]);
+  assert.equal(findRowForConfig(cfg({ space_type: 'product' }), rows), rows[1]);
+  assert.equal(findRowForConfig(cfg({ schema_id: 'other' }), rows), null);
+  assert.equal(findRowForConfig(cfg({ is_active: false }), rows), null, 'a deactivated template has no row to make the default');
+  assert.equal(findRowForConfig(cfg(), []), null);
+  assert.equal(findRowForConfig(cfg(), undefined), null);
 });

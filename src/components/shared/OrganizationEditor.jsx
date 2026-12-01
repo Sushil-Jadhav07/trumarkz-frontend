@@ -91,6 +91,30 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
     }
   }, [org]);
 
+  // Asks the server to make `row` THE default (one for the whole organization). Resolves with the saved list
+  // the server answered with, only after it confirmed; a failure shows an error and changes nothing.
+  const setDefaultOnServer = async (row) => {
+    try {
+      const { data } = await adminAPI.setDhiwayDefault({
+        spaceId: row.space_id, schemaId: row.schema_id, spaceType: row.space_type, orgId: org.id,
+      });
+      const answered = data?.dhiway_details ?? data?.dhiways_details;
+      const authoritative = Array.isArray(answered) ? normalizeDhiwayDetails(answered) : null;
+      // What the server holds now: the next synchronization starts from this, not from the list as it was
+      // when the page opened (that would put the old default back).
+      savedDhiwayRef.current = authoritative || setDefaultRow(savedDhiwayRef.current ?? normalizeDhiwayDetails(org.dhiways_details || []), row);
+      toast.success('Default Dhiway space updated');
+      return authoritative;
+    } catch (err) {
+      toast.error(getApiError(err, 'Failed to set default'));
+      throw err;
+    }
+  };
+  const setDefaultFromTemplate = async (row) => {
+    const saved = await setDefaultOnServer(row);
+    setForm((f) => ({ ...f, dhiways_details: Array.isArray(saved) ? applyDefaultsFrom(f.dhiways_details, saved) : setDefaultRow(f.dhiways_details, row) }));
+  };
+
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
   const toggleUseCase = (key) => {
     setForm((f) => {
@@ -231,39 +255,6 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
             </div>
           </div>
 
-          <div className="min-w-0 md:col-span-2">
-            <label className="block text-sm font-medium text-brand-dark font-inter mb-1.5">Default Dhiway Configuration</label>
-            <p className="mb-2 text-[11px] text-gray-500 font-inter">
-              Registered templates are added automatically. The default configuration is used when applicable.
-            </p>
-            <div className="[&_label]:basis-44">
-            <DhiwaysDetailsEditor
-              linkedConfigs={templates}
-              value={form.dhiways_details}
-              onChange={(rows) => setForm((f) => ({ ...f, dhiways_details: rows }))}
-              disabled={submitting}
-              onSetDefault={async (row) => {
-                try {
-                  const { data } = await adminAPI.setDhiwayDefault({
-                    spaceId: row.space_id, schemaId: row.schema_id, spaceType: row.space_type, orgId: org.id,
-                  });
-                  // The backend answers with the saved list (one default for the whole organization).
-                  const answered = data?.dhiway_details ?? data?.dhiways_details;
-                  const authoritative = Array.isArray(answered) ? normalizeDhiwayDetails(answered) : null;
-                  // What the server holds now: the next synchronization must start from this, not from the
-                  // list as it was when the page opened (that would put the old default back).
-                  savedDhiwayRef.current = authoritative || setDefaultRow(savedDhiwayRef.current ?? normalizeDhiwayDetails(org.dhiways_details || []), row);
-                  toast.success('Default Dhiway space updated');
-                  return authoritative;
-                } catch (err) {
-                  toast.error(getApiError(err, 'Failed to set default'));
-                  throw err;
-                }
-              }}
-            />
-            </div>
-          </div>
-
           <div className="md:col-span-2 rounded-xl border border-gray-100 bg-gray-50/60 p-3.5">
             <p className="text-[11px] text-gray-400 font-inter leading-relaxed">
               Account status, approval, email verification, GST verification, and onboarding are managed separately from this form — use the corresponding actions in the organization list.
@@ -279,7 +270,19 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
           "Save Changes" submit. See OrgSchemaConfigsPanel. */}
       {org && !loading && !loadError && (
         <div className="mt-6 border-t border-gray-100 pt-5">
-          <OrgSchemaConfigsPanel orgId={org.id} isSuperAdminViewer onConfigsChange={(configs, history) => { setTemplates(configs); return syncSchemaSpaces(configs, history); }} dhiwaySpaces={form.dhiways_details || []} />
+          <OrgSchemaConfigsPanel orgId={org.id} isSuperAdminViewer onConfigsChange={(configs, history) => { setTemplates(configs); return syncSchemaSpaces(configs, history); }} dhiwaySpaces={form.dhiways_details || []} onSetDefault={setDefaultFromTemplate} />
+
+          {/* Only the Dhiway spaces that are not registered as a template; a template's own IDs are in its card. */}
+          <div className="mt-5">
+            <DhiwaysDetailsEditor
+              hideLinked
+              linkedConfigs={templates}
+              value={form.dhiways_details}
+              onChange={(rows) => setForm((f) => ({ ...f, dhiways_details: rows }))}
+              disabled={submitting}
+              onSetDefault={setDefaultOnServer}
+            />
+          </div>
         </div>
       )}
 
