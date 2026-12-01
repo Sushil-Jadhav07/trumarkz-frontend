@@ -290,6 +290,7 @@ const CreateUserModal = ({ isOpen, onClose, onSuccess }) => {
         if (Object.keys(form.use_cases).length) payload.use_cases = form.use_cases;
         const cleanedDhiways = form.dhiways_details
           .map((row) => ({
+            ...row, // other fields of the row (for example schema_variant) are not dropped
             space_id: (row.space_id || '').trim(),
             schema_id: (row.schema_id || '').trim(),
             space_type: row.space_type || undefined,
@@ -585,6 +586,7 @@ const EditUserModal = ({ isOpen, onClose, user, onSuccess }) => {
         // overwrote whatever default the backend had.
         payload.dhiways_details = form.dhiways_details
           .map((row) => ({
+            ...row, // other fields of the row (for example schema_variant) are not dropped
             space_id: (row.space_id || '').trim(),
             schema_id: (row.schema_id || '').trim(),
             space_type: row.space_type || undefined,

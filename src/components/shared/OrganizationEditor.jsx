@@ -7,7 +7,7 @@ import { IndustrySelect } from '@/components/shared/IndustrySelect';
 import { changedIndustry, industryAfterServiceChange, profileIndustryEntity } from '@/utils/industry';
 import { OrgSchemaConfigsPanel } from '@/components/shared/OrgSchemaConfigsPanel';
 import { SERVICE_TYPE_OPTIONS } from '@/data/serviceTypeOptions';
-import { normalizeDhiwayDetails, mergeSchemaConfigSpaces } from '@/utils/dhiway';
+import { normalizeDhiwayDetails, mergeSchemaConfigSpaces, setDefaultRow, applyDefaultsFrom } from '@/utils/dhiway';
 import { adminAPI, getApiError } from '@/services/api';
 import toast from 'react-hot-toast';
 const USE_CASE_OPTIONS = [
@@ -25,6 +25,8 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
     use_cases: {}, dhiways_details: [],
   });
   const [submitting, setSubmitting] = useState(false);
+  // The active templates, to mark the Dhiway rows that came from one.
+  const [templates, setTemplates] = useState([]);
 
   useEffect(() => {
     if (!orgId) return;
@@ -64,17 +66,23 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
   const syncingRef = useRef(false);
   useEffect(() => { savedDhiwayRef.current = org ? normalizeDhiwayDetails(org.dhiways_details || []) : null; }, [org]);
 
-  const syncSchemaSpaces = useCallback(async (configs) => {
+  const syncSchemaSpaces = useCallback(async (configs, history) => {
     if (!org || syncingRef.current) return;
     // Always start from what the server has saved — never from an empty list, which would wipe rows.
     const saved = savedDhiwayRef.current ?? normalizeDhiwayDetails(org.dhiways_details || []);
-    const { rows, changed } = mergeSchemaConfigSpaces(saved, configs);
+    const { rows, changed } = mergeSchemaConfigSpaces(saved, configs, history);
     if (!changed) return;
     syncingRef.current = true;
     try {
-      await adminAPI.updateOrganization(org.id, { dhiways_details: rows });
-      savedDhiwayRef.current = rows;
-      setForm((f) => ({ ...f, dhiways_details: mergeSchemaConfigSpaces(f.dhiways_details, configs).rows }));
+      const { data } = await adminAPI.updateOrganization(org.id, { dhiways_details: rows });
+      // The server's own saved list is what counts: from the answer, else read again; only if that fails too
+      // is what was sent taken as saved.
+      let authoritative = Array.isArray(data?.dhiways_details) ? normalizeDhiwayDetails(data.dhiways_details) : null;
+      if (!authoritative) {
+        try { authoritative = normalizeDhiwayDetails((await adminAPI.getOrganization(org.id)).data?.dhiways_details || []); } catch { authoritative = null; }
+      }
+      savedDhiwayRef.current = authoritative || rows;
+      setForm((f) => ({ ...f, dhiways_details: applyDefaultsFrom(mergeSchemaConfigSpaces(f.dhiways_details, configs, history).rows, authoritative || rows) }));
       toast.success('Dhiway Spaces updated from Templates');
     } catch (err) {
       toast.error(getApiError(err, 'Could not add the template’s space to Dhiway Spaces'));
@@ -101,6 +109,7 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
         use_cases: form.use_cases,
         dhiways_details: form.dhiways_details
           .map((row) => ({
+            ...row,
             space_id: (row.space_id || '').trim(),
             schema_id: (row.schema_id || '').trim(),
             space_type: row.space_type || undefined,
@@ -117,7 +126,8 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
       if (form.address_line1.trim()) payload.address_line1 = form.address_line1.trim();
       if (form.address_line2.trim()) payload.address_line2 = form.address_line2.trim();
       if (form.address_line3.trim()) payload.address_line3 = form.address_line3.trim();
-      await adminAPI.updateOrganization(org.id, payload);
+      const { data: saved } = await adminAPI.updateOrganization(org.id, payload);
+      if (Array.isArray(saved?.dhiways_details)) savedDhiwayRef.current = normalizeDhiwayDetails(saved.dhiways_details);
       toast.success('Organization updated');
       onSuccess();
     } catch (err) {
@@ -222,21 +232,29 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
           </div>
 
           <div className="min-w-0 md:col-span-2">
-            <label className="block text-sm font-medium text-brand-dark font-inter mb-1.5">Dhiway Spaces</label>
+            <label className="block text-sm font-medium text-brand-dark font-inter mb-1.5">Default Dhiway Configuration</label>
             <p className="mb-2 text-[11px] text-gray-500 font-inter">
-              Spaces from Templates below are added here automatically.
+              Registered templates are added automatically. The default configuration is used when applicable.
             </p>
-            <div className="[&>div>div]:flex-wrap [&_input]:min-w-0 [&_input]:basis-40">
+            <div className="[&_label]:basis-44">
             <DhiwaysDetailsEditor
+              linkedConfigs={templates}
               value={form.dhiways_details}
               onChange={(rows) => setForm((f) => ({ ...f, dhiways_details: rows }))}
               disabled={submitting}
               onSetDefault={async (row) => {
                 try {
-                  await adminAPI.setDhiwayDefault({
+                  const { data } = await adminAPI.setDhiwayDefault({
                     spaceId: row.space_id, schemaId: row.schema_id, spaceType: row.space_type, orgId: org.id,
                   });
+                  // The backend answers with the saved list (one default for the whole organization).
+                  const answered = data?.dhiway_details ?? data?.dhiways_details;
+                  const authoritative = Array.isArray(answered) ? normalizeDhiwayDetails(answered) : null;
+                  // What the server holds now: the next synchronization must start from this, not from the
+                  // list as it was when the page opened (that would put the old default back).
+                  savedDhiwayRef.current = authoritative || setDefaultRow(savedDhiwayRef.current ?? normalizeDhiwayDetails(org.dhiways_details || []), row);
                   toast.success('Default Dhiway space updated');
+                  return authoritative;
                 } catch (err) {
                   toast.error(getApiError(err, 'Failed to set default'));
                   throw err;
@@ -261,7 +279,7 @@ export const OrganizationEditor = ({ onClose, orgId, onSuccess }) => {
           "Save Changes" submit. See OrgSchemaConfigsPanel. */}
       {org && !loading && !loadError && (
         <div className="mt-6 border-t border-gray-100 pt-5">
-          <OrgSchemaConfigsPanel orgId={org.id} isSuperAdminViewer onConfigsChange={syncSchemaSpaces} dhiwaySpaces={form.dhiways_details || []} />
+          <OrgSchemaConfigsPanel orgId={org.id} isSuperAdminViewer onConfigsChange={(configs, history) => { setTemplates(configs); return syncSchemaSpaces(configs, history); }} dhiwaySpaces={form.dhiways_details || []} />
         </div>
       )}
 

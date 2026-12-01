@@ -658,7 +658,7 @@ export const Profile = () => {
                       <tr>
                         <th className="rounded-l-lg px-4 py-2.5">Verification type</th>
                         <th className="px-4 py-2.5">Space ID</th>
-                        <th className="px-4 py-2.5">Template ID</th>
+                        <th className="px-4 py-2.5">Schema ID</th>
                         <th className="rounded-r-lg px-4 py-2.5">Default</th>
                       </tr>
                     </thead>

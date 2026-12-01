@@ -72,7 +72,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       .then(({ data }) => {
         const list = Array.isArray(data?.configs) ? data.configs : [];
         setConfigs(list);
-        onConfigsChange?.(list.filter((c) => c.is_active !== false));
+        onConfigsChange?.(list.filter((c) => c.is_active !== false), list);
       })
       .catch((err) => toast.error(getApiError(err, 'Failed to load templates')))
       .finally(() => setLoading(false));
@@ -320,7 +320,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
 
     // Required by the API contract itself (SchemaConfigUpsertRequest.required).
     if (!current.schema_id.trim() || !current.space_id.trim() || !current.label.trim()) {
-      setFormErrors(['Template ID, Space ID, and Label are all required']);
+      setFormErrors(['Schema ID, Space ID, and Label are all required']);
       return;
     }
     // Registering the same Dhiway space + schema twice is refused (the server answers 400 as well).
@@ -480,12 +480,12 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
       {unregistered.length > 0 && (
         <div className="mb-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3">
           <p className="text-xs font-semibold text-amber-800 font-inter">Dhiway Spaces not registered here yet</p>
-          <p className="mt-0.5 text-[11px] text-amber-700 font-inter">These spaces are on the profile but have no template. Registering one reuses its existing Space ID and Template ID — nothing is created on Dhiway.</p>
+          <p className="mt-0.5 text-[11px] text-amber-700 font-inter">These spaces are on the profile but have no template. Registering one reuses its existing Space ID and Schema ID — nothing is created on Dhiway.</p>
           <ul className="mt-2 space-y-1.5">
             {unregistered.map((row) => (
               <li key={`${row.space_type}-${row.space_id}-${row.schema_id}`} className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-inter">
                 <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-gray-600">{row.space_type}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-gray-600" title={`${row.space_id} / ${row.schema_id}`}>{row.space_id} · {row.schema_id}</span>
+                <span className="min-w-0 flex-1 break-all font-mono text-gray-600"><span className="font-inter font-semibold text-gray-500">Space ID</span> {row.space_id}<span className="mx-1.5 text-gray-300">|</span><span className="font-inter font-semibold text-gray-500">Schema ID</span> {row.schema_id}</span>
                 <button type="button" onClick={() => openCreate(row.space_type, row)} className="shrink-0 font-semibold text-brand-blue hover:underline">Register</button>
               </li>
             ))}
@@ -552,9 +552,6 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                                 </span>
                               )}
                             </div>
-                            <p className="mt-0.5 truncate text-[11px] text-gray-400 font-inter">
-                              schema_id: {config.schema_id} · space_id: {config.space_id}
-                            </p>
                             <p className="mt-0.5 text-[11px] text-gray-500 font-inter">
                               {plural((config.local_fields || []).length, 'field')} · {Object.keys(config.input_map || {}).length} input · {plural(Object.keys(config.output_map || {}).length, 'output mapping')}
                               {(
@@ -610,6 +607,16 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                           )}
                           {expandedFields[config.id] && (
                             <div className="w-full space-y-2">
+                              <dl className="grid gap-2 rounded-lg border border-gray-100 bg-gray-50/50 p-2.5 sm:grid-cols-2">
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Schema ID</dt>
+                                  <dd className="mt-0.5 break-all font-mono text-xs text-brand-dark">{config.schema_id || '—'}</dd>
+                                </div>
+                                <div className="min-w-0">
+                                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Space ID</dt>
+                                  <dd className="mt-0.5 break-all font-mono text-xs text-brand-dark">{config.space_id || '—'}</dd>
+                                </div>
+                              </dl>
                               <SchemaDerivedInfo config={config} />
                             </div>
                           )}
@@ -683,8 +690,8 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
         onClose={() => !submitting && setFormOpen(false)}
         title={editingConfig ? `Edit "${editingConfig.label}" (new version)` : 'Register Template'}
         description={editingConfig
-          ? 'Saving creates a new version; the previous active version is replaced. The Space ID and Template ID stay as registered on Dhiway.'
-          : 'The Template ID and Space ID must already exist on Dhiway — this only registers them here. It never creates a Dhiway Space or changes existing Dhiway IDs.'}
+          ? 'Saving creates a new version; the previous active version is replaced. The Space ID and Schema ID stay as registered on Dhiway.'
+          : 'The Schema ID and Space ID must already exist on Dhiway — this only registers them here. It never creates a Dhiway Space or changes existing Dhiway IDs.'}
         size="2xl"
         onSubmit={handleSubmit}
         formId="schema-config-form"
@@ -735,7 +742,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input label="Dhiway Template ID" value={form.schema_id} onChange={(e) => updateForm({ schema_id: e.target.value })} />
+            <Input label="Dhiway Schema ID" value={form.schema_id} onChange={(e) => updateForm({ schema_id: e.target.value })} />
             <Input label="Dhiway Space ID" value={form.space_id} onChange={(e) => updateForm({ space_id: e.target.value })} />
           </div>
 
@@ -845,7 +852,7 @@ export const OrgSchemaConfigsPanel = ({ orgId, isSuperAdminViewer = false, onCon
                   <Braces size={13} className="text-brand-blue" /> Actual Dhiway template JSON <span className="font-normal text-gray-500">(optional, authoritative)</span>
                 </label>
                 <p className="mt-0.5 text-[11px] text-gray-500 font-inter">
-                  Optional. The real JSON of the Dhiway template behind this Template ID. When stored it is authoritative: only the fields it declares
+                  Optional. The real JSON of the Dhiway schema behind this Schema ID. When stored it is authoritative: only the fields it declares
                   are sent to Dhiway, and its required fields are checked before anything is sent. TruMarkZ cannot fetch it from Dhiway, so it is
                   only ever what is pasted here. The example above is compared with it when you save.
                   {editingConfig ? ' The stored template is kept unless you paste a new one or remove it explicitly; a blank box never removes it.' : ''}
